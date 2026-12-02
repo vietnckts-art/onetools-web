@@ -149,6 +149,9 @@ export default function AdminPage() {
         <button className={tab === "acquisition" ? "active" : ""} onClick={() => setTab("acquisition")}>
           Nguồn khách
         </button>
+        <button className={tab === "licenses" ? "active" : ""} onClick={() => setTab("licenses")}>
+          Key còn hạn
+        </button>
       </nav>
       <main className="admin-main">
         {tab === "videos" && <VideosManager />}
@@ -158,6 +161,7 @@ export default function AdminPage() {
         {tab === "releases" && <ReleasesManager />}
         {tab === "feedback" && <FeedbackManager />}
         {tab === "acquisition" && <AcquisitionManager />}
+        {tab === "licenses" && <LicensesManager />}
       </main>
     </div>
   );
@@ -1021,6 +1025,197 @@ function AcquisitionManager() {
 }
 
 // =====================================================================
+// KEY CÒN HẠN (2026-12-02) — đếm key active/trial chưa hết hạn, chia 3 nhóm theo owner_name:
+//   CDC (owner_name bắt đầu "CDC"), ONE (bắt đầu "ONE"), Khách hàng (còn lại, kể cả để trống).
+// Dữ liệu từ RPC admin_active_licenses (sql/schema_admin_licenses.sql) - chỉ admin gọi được.
+// =====================================================================
+const LIC_GROUPS = [
+  { key: "customer", label: "Khách hàng", note: "Không thuộc CDC / ONE" },
+  { key: "cdc", label: "CDC", note: "owner_name bắt đầu bằng CDC" },
+  { key: "one", label: "ONE", note: "owner_name bắt đầu bằng ONE" },
+];
+const LIC_TYPE_ORDER = ["business", "lifetime", "pro", "dev_preview", "trial"];
+
+function licGroupOf(r) {
+  const n = (r.owner_name || "").trim().toUpperCase();
+  if (n.startsWith("CDC")) return "cdc";
+  if (n.startsWith("ONE")) return "one";
+  return "customer";
+}
+
+function daysLeft(expiresAt) {
+  return Math.ceil((new Date(expiresAt).getTime() - Date.now()) / (24 * 60 * 60 * 1000));
+}
+
+function LicensesManager() {
+  const [rows, setRows] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [group, setGroup] = useState("customer");
+  const [typeFilter, setTypeFilter] = useState("all");
+  const [soonOnly, setSoonOnly] = useState(false);
+  const [search, setSearch] = useState("");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const { data, error: err } = await supabase.rpc("admin_active_licenses");
+    if (err) {
+      setError("Chưa đọc được dữ liệu: " + err.message + " (Đã chạy sql/schema_admin_licenses.sql chưa?)");
+      setRows([]);
+    } else {
+      setError("");
+      setRows(data || []);
+    }
+    setLoading(false);
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  const summary = (g) => {
+    const list = g === "all" ? rows : rows.filter((r) => licGroupOf(r) === g);
+    const byType = {};
+    for (const r of list) byType[r.license_type] = (byType[r.license_type] || 0) + 1;
+    const types = Object.keys(byType).sort(
+      (a, b) => (LIC_TYPE_ORDER.indexOf(a) + 99) % 99 - (LIC_TYPE_ORDER.indexOf(b) + 99) % 99,
+    );
+    return {
+      keys: list.length,
+      paid: list.filter((r) => r.license_type !== "trial").length,
+      seats: list.reduce((n, r) => n + Number(r.max_seats || 0), 0),
+      used: list.reduce((n, r) => n + Number(r.seats_used || 0), 0),
+      soon: list.filter((r) => daysLeft(r.expires_at) <= 7).length,
+      types: types.map((t) => [t, byType[t]]),
+    };
+  };
+
+  const inGroup = group === "all" ? rows : rows.filter((r) => licGroupOf(r) === group);
+  const typeOptions = ["all", ...Array.from(new Set(inGroup.map((r) => r.license_type)))];
+  const q = search.trim().toLowerCase();
+  const list = inGroup
+    .filter((r) => typeFilter === "all" || r.license_type === typeFilter)
+    .filter((r) => !soonOnly || daysLeft(r.expires_at) <= 14)
+    .filter(
+      (r) =>
+        !q ||
+        [r.owner_name, r.email, r.license_key].some((v) => (v || "").toLowerCase().includes(q)),
+    );
+
+  return (
+    <div className="acq">
+      <div className="acq-toolbar">
+        <span className="acq-muted">Nhóm</span>
+        <div className="acq-seg">
+          {[...LIC_GROUPS, { key: "all", label: "Tất cả" }].map((g) => (
+            <button
+              key={g.key}
+              className={group === g.key ? "on" : ""}
+              onClick={() => { setGroup(g.key); setTypeFilter("all"); }}
+            >
+              {g.label}
+            </button>
+          ))}
+        </div>
+        <button className="acq-btn" onClick={load}>↻ Tải lại</button>
+        <label className="acq-check">
+          <input type="checkbox" checked={soonOnly} onChange={(e) => setSoonOnly(e.target.checked)} />
+          Chỉ key hết hạn trong 14 ngày
+        </label>
+      </div>
+
+      {error && <p className="acq-error">{error}</p>}
+
+      {loading ? (
+        <p className="acq-muted">Đang tải...</p>
+      ) : (
+        <>
+          <div className="acq-kpis">
+            {LIC_GROUPS.map((g) => {
+              const sm = summary(g.key);
+              return (
+                <div
+                  key={g.key}
+                  className={"acq-kpi lic-kpi" + (group === g.key ? " on" : "")}
+                  onClick={() => { setGroup(g.key); setTypeFilter("all"); }}
+                  title={g.note}
+                >
+                  <div className="acq-kpi-label">{g.label}</div>
+                  <div className="acq-kpi-value">{sm.keys}</div>
+                  <div className="acq-kpi-sub">
+                    {sm.paid} trả phí · {sm.keys - sm.paid} trial · {sm.used}/{sm.seats} máy
+                  </div>
+                  <div className="lic-types">
+                    {sm.types.map(([t, n]) => (
+                      <span key={t} className={"lic-type " + t}>{t.toUpperCase()} {n}</span>
+                    ))}
+                  </div>
+                  {sm.soon > 0 && <div className="lic-soon">{sm.soon} key hết hạn trong 7 ngày</div>}
+                </div>
+              );
+            })}
+          </div>
+          <p className="acq-muted" style={{ marginTop: 6 }}>
+            Tổng cộng {rows.length} key còn hạn. "x/y máy" = số máy đang chiếm ghế / tổng số ghế được cấp.
+          </p>
+
+          <div className="acq-section">
+            Danh sách — {group === "all" ? "Tất cả" : LIC_GROUPS.find((g) => g.key === group)?.label} ({list.length})
+          </div>
+          <div className="acq-toolbar" style={{ marginBottom: 12 }}>
+            <div className="acq-seg">
+              {typeOptions.map((t) => (
+                <button key={t} className={typeFilter === t ? "on" : ""} onClick={() => setTypeFilter(t)}>
+                  {t === "all" ? "Mọi loại" : t.toUpperCase()}
+                </button>
+              ))}
+            </div>
+            <input
+              className="lic-search"
+              placeholder="Tìm tên, email, key..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+          <div className="acq-card">
+            <table className="acq-table acq-list">
+              <thead>
+                <tr>
+                  <th>Loại</th><th>Chủ key</th><th>Email</th><th>Key</th>
+                  <th>Hết hạn</th><th>Còn lại</th><th>Máy</th><th>Dùng gần nhất</th>
+                </tr>
+              </thead>
+              <tbody>
+                {list.length === 0 && (
+                  <tr><td className="acq-empty" colSpan={8}>Không có key nào</td></tr>
+                )}
+                {list.map((r) => {
+                  const d = daysLeft(r.expires_at);
+                  return (
+                    <tr key={r.id}>
+                      <td><span className={"lic-type " + r.license_type}>{(r.license_type || "").toUpperCase()}</span></td>
+                      <td>{r.owner_name || <span className="acq-muted">—</span>}</td>
+                      <td className="acq-mono">{r.email || <span className="acq-muted">chưa gắn tài khoản</span>}</td>
+                      <td className="acq-mono">{r.license_key}</td>
+                      <td className="acq-nowrap">{new Date(r.expires_at).toLocaleDateString("vi-VN")}</td>
+                      <td className={"acq-nowrap " + (d <= 7 ? "lic-red" : d <= 14 ? "lic-amber" : "")}>
+                        {d > 3650 ? "Vĩnh viễn" : d + " ngày"}
+                      </td>
+                      <td className="acq-nowrap">{Number(r.seats_used || 0)}/{r.max_seats}</td>
+                      <td className="acq-nowrap acq-small">
+                        {r.last_seen_at ? new Date(r.last_seen_at).toLocaleDateString("vi-VN") : "—"}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+// =====================================================================
 // QUẢN LÝ BẢN CẬP NHẬT (upload file cài đặt + thông tin phiên bản)
 // =====================================================================
 const EMPTY_RELEASE = {
@@ -1758,6 +1953,20 @@ const adminStyles = `
   .acq-tag.src { color: #2E6B37; border-color: #BFDDC3; background: #ECF6EE; }
   .acq-help { margin-top: 26px; font-size: 14px; color: #6B6558; }
   .acq-help summary { cursor: pointer; }
+  .lic-kpi { cursor: pointer; transition: box-shadow 0.15s; }
+  .lic-kpi:hover { box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+  .lic-kpi.on { border-color: #B98236; box-shadow: 0 0 0 1px #B98236; }
+  .lic-types { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .lic-type { display: inline-block; padding: 2px 8px; font-size: 12px; font-weight: 600; border-radius: 10px; border: 1px solid #D9D5CC; background: #F4F2EE; color: #6B6558; letter-spacing: 0.03em; }
+  .lic-type.trial { color: #1F5F8B; border-color: #B9D3E6; background: #EAF3FA; }
+  .lic-type.pro { color: #2E6B37; border-color: #BFDDC3; background: #ECF6EE; }
+  .lic-type.business { color: #6A3D8F; border-color: #D8C6E8; background: #F4EEFA; }
+  .lic-type.lifetime { color: #8A5A1C; border-color: #E6CFA8; background: #FBF3E6; }
+  .lic-soon { margin-top: 8px; font-size: 13px; color: #C0392B; }
+  .lic-red { color: #C0392B; font-weight: 600; }
+  .lic-amber { color: #B9770E; font-weight: 600; }
+  .lic-search { padding: 9px 12px; border: 1px solid #D9D5CC; border-radius: 4px; font-size: 14.5px; min-width: 260px; margin-left: auto; font-family: inherit; }
+  .lic-search:focus { outline: none; border-color: #B98236; }
   .acq-help div { margin-top: 8px; line-height: 1.8; padding: 10px 14px; background: #FFFFFF; border: 1px solid #E8E5DF; border-radius: 6px; }
   @media (max-width: 760px) { .acq-grid, .acq-kpis { grid-template-columns: 1fr; } }
 `;
