@@ -1030,6 +1030,50 @@ const EMPTY_RELEASE = {
   is_latest: true,
 };
 
+// MỚI (2026-12-02): file cài đặt chuyển từ Supabase Storage sang Cloudflare R2 (Supabase Free chỉ có
+// 5 GB egress/tháng). Trình duyệt xin link ký sẵn ở /api/admin/r2-upload-url rồi upload THẲNG lên R2;
+// khách tải qua https://onetools-bim.com/download/<file> (app/download/[file]/route.js).
+const SITE_URL = "https://onetools-bim.com";
+
+async function sha256Hex(file) {
+  const buf = await file.arrayBuffer();
+  const hash = await crypto.subtle.digest("SHA-256", buf);
+  return Array.from(new Uint8Array(hash))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+async function uploadInstallerToR2(file, version, onProgress) {
+  const { data: sessionData } = await supabase.auth.getSession();
+  const accessToken = sessionData.session?.access_token;
+  if (!accessToken) throw new Error("Phiên đăng nhập đã hết, hãy đăng nhập lại.");
+
+  const res = await fetch("/api/admin/r2-upload-url", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken}` },
+    body: JSON.stringify({ version }),
+  });
+  const info = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(info.error || `Không lấy được link upload (HTTP ${res.status}).`);
+
+  // Dùng XMLHttpRequest để hiện % tiến độ (fetch không báo tiến độ upload).
+  await new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("PUT", info.uploadUrl);
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && onProgress) onProgress(Math.round((e.loaded * 100) / e.total));
+    };
+    xhr.onload = () =>
+      xhr.status >= 200 && xhr.status < 300
+        ? resolve()
+        : reject(new Error(`R2 từ chối upload (HTTP ${xhr.status}).`));
+    xhr.onerror = () => reject(new Error("Lỗi mạng khi upload lên R2 (kiểm tra CORS của bucket)."));
+    xhr.send(file);
+  });
+
+  return { fileName: info.fileName, downloadUrl: `${SITE_URL}/download/${info.fileName}` };
+}
+
 function ReleasesManager() {
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -1082,36 +1126,32 @@ function ReleasesManager() {
       return;
     }
 
+    const version = form.version.trim();
+    if (rows.some((r) => r.version === version)) {
+      setUploadMsg(`Bản ${version} đã có trong danh sách. Muốn thay file thì bấm "Sửa" ở dòng đó.`);
+      return;
+    }
+
     setUploading(true);
-    setUploadMsg("Đang tải file lên...");
 
     try {
-      // Đặt tên file trong Storage có kèm version để không bị trùng/ghi đè bản cũ
-      const path = `OneToolsSetup_v${form.version.trim()}_${Date.now()}.exe`;
+      setUploadMsg("Đang tính mã SHA256...");
+      const sha256 = await sha256Hex(file);
 
-      const { error: uploadError } = await supabase.storage
-        .from("installers")
-        .upload(path, file, { upsert: false });
-
-      if (uploadError) throw uploadError;
-
-      // Ép tên file hiện ra khi khách bấm "Tải về" luôn sạch là "OneTools-Setup-<version>.exe" — KHÔNG
-      // phụ thuộc tên path lưu nội bộ trong Storage (path trên có kèm timestamp để tránh trùng/ghi đè
-      // bản cũ, nhưng không nên lộ ra ngoài). Tham số `download` của Supabase Storage set sẵn header
-      // Content-Disposition đúng tên này — trình duyệt tải về sẽ dùng tên này, không còn "đuôi lạ".
-      const cleanFileName = `OneTools-Setup-${form.version.trim()}.exe`;
-      const { data: publicUrlData } = supabase.storage
-        .from("installers")
-        .getPublicUrl(path, { download: cleanFileName });
-      const downloadUrl = publicUrlData.publicUrl;
+      setUploadMsg("Đang tải file lên R2... 0%");
+      const { fileName, downloadUrl } = await uploadInstallerToR2(file, version, (pct) =>
+        setUploadMsg(`Đang tải file lên R2... ${pct}%`)
+      );
       const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
 
+      setUploadMsg("Đang lưu thông tin phiên bản...");
       const { error: insertError } = await supabase.from("releases").insert([
         {
-          version: form.version.trim(),
-          file_name: file.name,
+          version,
+          file_name: fileName,
           download_url: downloadUrl,
           file_size_mb: Number(sizeMb),
+          sha256,
           revit_versions: form.revit_versions,
           release_notes_vi: form.release_notes_vi,
           release_notes_en: form.release_notes_en,
@@ -1149,7 +1189,7 @@ function ReleasesManager() {
   };
 
   const remove = async (row) => {
-    if (!confirm(`Xoá bản ${row.version}? File trong Storage sẽ không tự xoá theo, cần xoá thủ công nếu muốn dọn dẹp.`)) return;
+    if (!confirm(`Xoá bản ${row.version}? File cài đặt trên Cloudflare R2 không tự xoá theo, cần xoá thủ công nếu muốn dọn dẹp.`)) return;
     await supabase.from("releases").delete().eq("id", row.id);
     load();
   };
@@ -1192,22 +1232,22 @@ function ReleasesManager() {
         is_latest: editForm.is_latest,
       };
 
-      // Chỉ thay file cài đặt trong Storage nếu admin có chọn file mới — để trống thì giữ nguyên file cũ.
-      if (editFile) {
-        const path = `OneToolsSetup_v${editForm.version.trim()}_${Date.now()}.exe`;
-        const { error: uploadError } = await supabase.storage
-          .from("installers")
-          .upload(path, editFile, { upsert: false });
-        if (uploadError) throw uploadError;
+      if (rows.some((r) => r.id !== editingId && r.version === payload.version)) {
+        throw new Error(`Bản ${payload.version} đã có ở dòng khác.`);
+      }
 
-        // Giống handleUpload ở trên — ép tên tải về sạch, không lộ timestamp trong path Storage.
-        const cleanFileName = `OneTools-Setup-${editForm.version.trim()}.exe`;
-        const { data: publicUrlData } = supabase.storage
-          .from("installers")
-          .getPublicUrl(path, { download: cleanFileName });
-        payload.download_url = publicUrlData.publicUrl;
-        payload.file_name = editFile.name;
+      // Chỉ thay file cài đặt trên R2 nếu admin có chọn file mới — để trống thì giữ nguyên file cũ.
+      // File mới ghi đè đúng tên OneTools-Setup-<version>.exe trên R2, kèm SHA256 mới.
+      if (editFile) {
+        setEditMsg("Đang tính mã SHA256...");
+        payload.sha256 = await sha256Hex(editFile);
+        const { fileName, downloadUrl } = await uploadInstallerToR2(editFile, payload.version, (pct) =>
+          setEditMsg(`Đang tải file lên R2... ${pct}%`)
+        );
+        payload.download_url = downloadUrl;
+        payload.file_name = fileName;
         payload.file_size_mb = Number((editFile.size / (1024 * 1024)).toFixed(1));
+        setEditMsg("Đang lưu thông tin phiên bản...");
       }
 
       const { error: updateError } = await supabase.from("releases").update(payload).eq("id", editingId);
