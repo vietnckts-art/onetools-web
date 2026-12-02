@@ -880,7 +880,8 @@ function AcquisitionManager() {
     const [dl, su] = await Promise.all([
       supabase
         .from("download_events")
-        .select("created_at, version, utm_source, utm_campaign, country, referrer")
+        .select("created_at, version, source, utm_source, utm_campaign, country, referrer")
+        .neq("source", "update") // lượt add-in tự cập nhật không phải khách mới (2026-12-02)
         .gte("created_at", since)
         .order("created_at", { ascending: false })
         .limit(5000),
@@ -1090,7 +1091,8 @@ function ReleasesManager() {
   const [editMsg, setEditMsg] = useState("");
 
   // Thống kê theo phiên bản (RPC admin_version_stats - chỉ admin gọi được):
-  //   dl_total / dl_7d = lượt bấm "Tải về" trên web; devices_30d = số máy đang chạy bản đó (30 ngày qua).
+  //   dl_total / dl_7d = lượt bấm "Tải về" trên web; upd_* = add-in tự cập nhật; link_* = mở thẳng link /download
+  //   (2 loại sau do route app/download/[file] ghi, từ 2026-12-02); devices_30d = số máy đang chạy bản đó (30 ngày qua).
   const [stats, setStats] = useState({});
   const [statsError, setStatsError] = useState("");
 
@@ -1378,7 +1380,8 @@ function ReleasesManager() {
               <th>Phiên bản</th><th>File</th><th>Dung lượng</th><th>Mới nhất</th>
               <th title="Bản này đã được Autodesk duyệt và có trên Autodesk App Store">Trên Store</th>
               <th>Ngày đăng</th>
-              <th title="Số lượt bấm nút Tải về trên web (tổng / 7 ngày qua)">Lượt tải web</th>
+              <th title="Số lượt bấm nút Tải về trên web (tổng / 7 ngày qua). Dòng nhỏ: lượt mở thẳng link /download (vd link trong mô tả YouTube)">Lượt tải web</th>
+              <th title="Số lượt add-in tự tải bản cập nhật trong Revit (tổng / 7 ngày qua) - ghi từ 02/12/2026">Cập nhật</th>
               <th title="Số máy đang chạy phiên bản này, có mở OneTools trong 30 ngày qua">Máy đang dùng</th>
               <th></th>
             </tr>
@@ -1395,6 +1398,13 @@ function ReleasesManager() {
                 <td>
                   {Number(stats[r.version]?.dl_total ?? 0)}
                   <span style={{ opacity: 0.55, fontSize: 12 }}> / {Number(stats[r.version]?.dl_7d ?? 0)} (7 ngày)</span>
+                  {Number(stats[r.version]?.link_total ?? 0) > 0 && (
+                    <div style={{ opacity: 0.55, fontSize: 12 }}>+ {Number(stats[r.version]?.link_total)} link</div>
+                  )}
+                </td>
+                <td>
+                  {Number(stats[r.version]?.upd_total ?? 0)}
+                  <span style={{ opacity: 0.55, fontSize: 12 }}> / {Number(stats[r.version]?.upd_7d ?? 0)} (7 ngày)</span>
                 </td>
                 <td>{Number(stats[r.version]?.devices_30d ?? 0)}</td>
                 <td className="actions">
@@ -1423,6 +1433,8 @@ function ReleaseStatsSummary({ rows, stats, statsError }) {
   const all = Object.values(stats);
   const totalDl = all.reduce((n, r) => n + Number(r.dl_total || 0), 0);
   const totalDl7 = all.reduce((n, r) => n + Number(r.dl_7d || 0), 0);
+  const totalUpd = all.reduce((n, r) => n + Number(r.upd_total || 0), 0);
+  const totalLink = all.reduce((n, r) => n + Number(r.link_total || 0), 0);
   const totalDevices = all.reduce((n, r) => n + Number(r.devices_30d || 0), 0);
   const unknown = Number(stats.__unknown__?.devices_30d || 0);
   const known = new Set(rows.map((r) => r.version));
@@ -1431,7 +1443,9 @@ function ReleaseStatsSummary({ rows, stats, statsError }) {
   return (
     <div style={{ fontSize: 13, margin: "4px 0 14px", lineHeight: 1.7, opacity: 0.9 }}>
       <div>
-        Lượt tải web: <b>{totalDl}</b> (7 ngày qua: <b>{totalDl7}</b>) · Máy hoạt động 30 ngày: <b>{totalDevices}</b>
+        Lượt tải web: <b>{totalDl}</b> (7 ngày qua: <b>{totalDl7}</b>)
+        {totalLink > 0 && <> · Mở thẳng link: <b>{totalLink}</b></>}
+        {" "}· Tự cập nhật: <b>{totalUpd}</b> · Máy hoạt động 30 ngày: <b>{totalDevices}</b>
         {unknown > 0 && <> · Chưa rõ phiên bản: <b>{unknown}</b></>}
       </div>
       {others.length > 0 && (
