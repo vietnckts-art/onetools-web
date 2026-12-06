@@ -2,24 +2,38 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { toolSlug, parseToolContent } from "../../lib/toolContent";
 
 const STRINGS = {
   vi: {
-    title: "Toàn bộ video hướng dẫn",
+    title: "Hướng dẫn sử dụng OneTools",
+    intro:
+      "Video hướng dẫn và mô tả chi tiết từng công cụ trong bộ add-in OneTools cho Autodesk Revit 2025–2027. Bấm vào video để xem ngay, hoặc mở \"Xem chi tiết\" để đọc tính năng của công cụ.",
     back: "← Về trang chủ",
+    home: "/",
     watchLabel: (name) => `Xem video ${name}`,
+    more: "Xem chi tiết",
+    less: "Thu gọn",
     empty: "Chưa có video nào được đăng.",
+    cta: "Tải OneTools – dùng thử miễn phí 15 ngày",
   },
   en: {
-    title: "All tutorial videos",
+    title: "OneTools User Guide",
+    intro:
+      "Tutorial videos and detailed descriptions of every tool in the OneTools add-in suite for Autodesk Revit 2025–2027. Play a video right here, or open \"Details\" to read what the tool does.",
     back: "← Back to home",
+    home: "/en",
     watchLabel: (name) => `Watch ${name} video`,
+    more: "Details",
+    less: "Hide details",
     empty: "No videos published yet.",
+    cta: "Download OneTools – free 15-day trial",
   },
 };
 
-// SEO (2026-12-06): chỉ đọc lựa chọn khách đã lưu, không đoán theo navigator.language (bot Google chạy
-// trình duyệt tiếng Anh). Trang render sẵn tiếng Việt trên server, khách đã chọn EN sẽ đổi sau khi tải.
+// SEO (2026-12-06): ngôn ngữ theo ĐƯỜNG DẪN — "/videos" = tiếng Việt, "/en/videos" = tiếng Anh (giống trang
+// chủ). Khách từng chọn tiếng Anh mà mở "/videos" sẽ được đưa sang "/en/videos".
 function readSavedLang() {
   try {
     const saved = window.localStorage.getItem("onetools-lang");
@@ -28,14 +42,19 @@ function readSavedLang() {
   return null;
 }
 
-function VideoCard({ tool, lang }) {
+function VideoCard({ tool, lang, initiallyOpen }) {
   const [playing, setPlaying] = useState(false);
+  const [open, setOpen] = useState(false);
+  // Mở sẵn phần chi tiết khi khách vào bằng link neo (VD /videos#lod-check).
+  useEffect(() => {
+    if (initiallyOpen) setOpen(true);
+  }, [initiallyOpen]);
   const t = STRINGS[lang];
   // Đồng bộ với VideoCard ở trang chủ (app/LandingClient.jsx, 2026-10-19): video chưa có youtubeId
   // thật giữ nguyên nền tối trơn, không cố load thumbnail hỏng.
   const hasVideo = Boolean(tool.youtubeId);
   return (
-    <div className="video-card">
+    <article className="video-card" id={tool.slug}>
       <div className="video-card-code">{tool.code}</div>
       <div className="video-frame">
         {playing ? (
@@ -53,7 +72,7 @@ function VideoCard({ tool, lang }) {
             <img
               className="video-thumb"
               src={`https://img.youtube.com/vi/${tool.youtubeId}/hqdefault.jpg`}
-              alt=""
+              alt={`${tool.name} – OneTools for Revit`}
               loading="lazy"
             />
             <button className="video-play-btn" onClick={() => setPlaying(true)} aria-label={t.watchLabel(tool.name)}>
@@ -68,7 +87,26 @@ function VideoCard({ tool, lang }) {
       </div>
       <h3>{tool.name}</h3>
       <p>{tool.desc}</p>
-    </div>
+      {/* MỚI (2026-12-06, SEO): nội dung chi tiết thu gọn — vẫn nằm sẵn trong HTML nên Google đọc được. */}
+      {tool.blocks.length > 0 && (
+        <details className="tool-details" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+          <summary>{open ? t.less : t.more}</summary>
+          <div className="tool-content">
+            {tool.blocks.map((b, i) =>
+              b.type === "p" ? (
+                <p key={i}>{b.text}</p>
+              ) : (
+                <ul key={i}>
+                  {b.items.map((it, j) => (
+                    <li key={j}>{it}</li>
+                  ))}
+                </ul>
+              )
+            )}
+          </div>
+        </details>
+      )}
+    </article>
   );
 }
 
@@ -89,22 +127,39 @@ function extractYoutubeId(input) {
   return raw;
 }
 
-export default function VideosPageClient({ videos }) {
-  const [lang, setLang] = useState("vi");
+export default function VideosPageClient({ videos, lang: langProp = "vi" }) {
+  const lang = langProp === "en" ? "en" : "vi";
+  const router = useRouter();
+  const [hash, setHash] = useState("");
 
-  // SEO (2026-12-06): bỏ "if (!mounted) return null" để server gửi sẵn nội dung (trước đây trang trống).
   useEffect(() => {
-    const saved = readSavedLang();
-    if (saved) setLang(saved);
-  }, []);
+    setHash(decodeURIComponent(window.location.hash.replace(/^#/, "")));
+    if (lang === "en") {
+      try {
+        window.localStorage.setItem("onetools-lang", "en");
+      } catch (e) {}
+    } else if (readSavedLang() === "en") {
+      router.replace("/en/videos" + window.location.search + window.location.hash);
+    }
+  }, [lang, router]);
+
+  const switchLang = (next) => {
+    if (next === lang) return;
+    try {
+      window.localStorage.setItem("onetools-lang", next);
+    } catch (e) {}
+    router.push((next === "en" ? "/en/videos" : "/videos") + window.location.hash);
+  };
 
   const t = STRINGS[lang];
 
   const toolItems = (videos || []).map((v) => ({
     code: v.code,
-    name: lang === "vi" ? v.name_vi : v.name_en,
+    slug: toolSlug(v),
+    name: (lang === "vi" ? v.name_vi : v.name_en || "").trim(),
     desc: lang === "vi" ? v.desc_vi : v.desc_en,
     youtubeId: extractYoutubeId(v.youtube_id),
+    blocks: parseToolContent(lang === "vi" ? v.content_vi : v.content_en),
   }));
 
   return (
@@ -175,26 +230,63 @@ export default function VideosPageClient({ videos }) {
         .video-frame iframe { border: none; }
         .video-card h3 { font-size: 16px; margin: 0 0 8px; font-weight: 600; }
         .video-card p { font-size: 13.5px; color: var(--text-dim); margin: 0; }
+        /* MỚI (2026-12-06): nút VI/EN, đoạn giới thiệu, phần "Xem chi tiết" và nút tải ở cuối trang. */
+        .videos-nav-inner { display: flex; align-items: center; justify-content: space-between; }
+        .videos-lang { display: flex; border: 1px solid var(--line); }
+        .videos-lang button {
+          background: transparent; color: var(--text-dim); border: none; cursor: pointer;
+          font: 600 12px 'Inter', sans-serif; padding: 6px 10px;
+        }
+        .videos-lang button.on { background: var(--accent); color: var(--bg); }
+        .videos-intro { color: var(--text-dim); font-size: 14.5px; max-width: 760px; margin: 14px 0 0; }
+        .video-card { scroll-margin-top: 24px; }
+        .tool-details { margin-top: 12px; }
+        .tool-details summary {
+          cursor: pointer; color: var(--accent); font-size: 13px; font-weight: 600;
+          list-style: none; display: inline-block;
+        }
+        .tool-details summary::-webkit-details-marker { display: none; }
+        .tool-details summary::after { content: " ↓"; }
+        .tool-details[open] summary::after { content: " ↑"; }
+        .tool-content { margin-top: 10px; font-size: 13.5px; color: var(--text); line-height: 1.6; }
+        .tool-content p { color: var(--text); margin: 0 0 10px; font-size: 13.5px; }
+        .tool-content ul { margin: 0 0 10px; padding-left: 18px; }
+        .tool-content li { margin-bottom: 4px; }
+        .videos-cta { text-align: center; margin: -28px 0 60px; }
+        .videos-cta a {
+          display: inline-block; background: var(--accent); color: var(--bg); text-decoration: none;
+          font-weight: 600; font-size: 14px; padding: 12px 22px;
+        }
         .empty-state { grid-column: 1 / -1; padding: 48px 24px; text-align: center; color: var(--text-dim); }
         @media (max-width: 720px) {
           .video-grid { grid-template-columns: 1fr; }
         }
       ` }} />
       <nav className="videos-nav">
-        <div className="container">
-          <Link href="/">{t.back}</Link>
+        <div className="container videos-nav-inner">
+          <Link href={t.home}>{t.back}</Link>
+          <div className="videos-lang" role="group" aria-label="Language switch">
+            <button className={lang === "vi" ? "on" : ""} onClick={() => switchLang("vi")}>VI</button>
+            <button className={lang === "en" ? "on" : ""} onClick={() => switchLang("en")}>EN</button>
+          </div>
         </div>
       </nav>
       <header className="videos-header container">
         <h1>{t.title}</h1>
+        <p className="videos-intro">{t.intro}</p>
       </header>
       <div className="container">
         <div className="video-grid">
           {toolItems.length > 0 ? (
-            toolItems.map((tool) => <VideoCard key={tool.code} tool={tool} lang={lang} />)
+            toolItems.map((tool) => (
+              <VideoCard key={tool.code} tool={tool} lang={lang} initiallyOpen={hash === tool.slug} />
+            ))
           ) : (
             <p className="empty-state">{t.empty}</p>
           )}
+        </div>
+        <div className="videos-cta">
+          <Link href={t.home + "#pricing"}>{t.cta} →</Link>
         </div>
       </div>
     </div>

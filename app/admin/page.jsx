@@ -31,6 +31,8 @@ const EMPTY_VIDEO = {
   name_en: "",
   desc_vi: "",
   desc_en: "",
+  content_vi: "",
+  content_en: "",
   youtube_id: "",
   sort_order: 0,
   is_published: true,
@@ -285,6 +287,16 @@ function VideoForm({ form, setForm, onSave, onCancel, saving }) {
       <div className="form-row">
         <label>Mô tả (English)</label>
         <textarea value={form.desc_en} onChange={set("desc_en")} />
+      </div>
+      {/* MỚI (2026-12-06, SEO): nội dung chi tiết hiện trong phần "Xem chi tiết" của công cụ trên trang /videos.
+          Cần chạy sql/schema_tool_content.sql trước (thêm cột content_vi / content_en). */}
+      <div className="form-row">
+        <label>Nội dung chi tiết trên trang Video (Tiếng Việt) — mỗi đoạn cách 1 dòng trống, dòng bắt đầu "• " là gạch đầu dòng</label>
+        <textarea rows={8} value={form.content_vi || ""} onChange={set("content_vi")} />
+      </div>
+      <div className="form-row">
+        <label>Nội dung chi tiết trên trang Video (English)</label>
+        <textarea rows={8} value={form.content_en || ""} onChange={set("content_en")} />
       </div>
       <div className="form-row">
         <label>YouTube Video ID (chỉ phần ID, không phải cả link)</label>

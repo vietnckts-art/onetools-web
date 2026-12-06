@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef, createContext, useContext } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { toolSlug } from "../lib/toolContent";
 import { supabase } from "../lib/supabaseClient";
 import { getPaddle } from "../lib/paddleClient";
 import { formatPaddleMinor, mapPricePreview } from "../lib/paddlePrice";
@@ -49,6 +50,7 @@ const DICT = {
       title: "Video demo từng công cụ",
       desc: "Mỗi tool có 1 video ngắn hướng dẫn thao tác thực tế trên mặt bằng công trình.",
       watchLabel: (name) => `Xem video ${name}`,
+      details: "Xem chi tiết →",
     },
     pricing: {
       tag: "Đăng ký",
@@ -103,6 +105,7 @@ const DICT = {
       title: "Demo video for each tool",
       desc: "Every tool comes with a short video showing real usage on an actual floor plan.",
       watchLabel: (name) => `Watch ${name} video`,
+      details: "Details →",
     },
     pricing: {
       tag: "Subscribe",
@@ -250,7 +253,7 @@ function DimensionHero() {
 
 function VideoCard({ tool }) {
   const [playing, setPlaying] = useState(false);
-  const { t } = useLang();
+  const { t, lang } = useLang();
   // Chỉ video có youtubeId thật mới lấy thumbnail + nút Play — tool nào chưa có nội dung (youtubeId
   // rỗng) giữ nguyên ô nền tối trơn của .video-frame như trước giờ (yêu cầu user 2026-10-19: "Video
   // nào chưa có nội dung thì vẫn hiện nền đen như hiện tại").
@@ -289,6 +292,12 @@ function VideoCard({ tool }) {
       </div>
       <h3>{tool.name}</h3>
       <p>{tool.desc}</p>
+      {/* MỚI (2026-12-06): bấm ảnh vẫn phát video ngay tại chỗ như cũ; link nhỏ này dẫn tới mô tả đầy đủ. */}
+      {tool.hasContent && (
+        <Link className="video-details-link" href={`${lang === "en" ? "/en/videos" : "/videos"}#${tool.slug}`}>
+          {t.tools.details}
+        </Link>
+      )}
     </div>
   );
 }
@@ -403,6 +412,9 @@ function OneToolsLandingInner({ videos, plans, release, country }) {
     name: lang === "vi" ? v.name_vi : v.name_en,
     desc: lang === "vi" ? v.desc_vi : v.desc_en,
     youtubeId: extractYoutubeId(v.youtube_id),
+    // MỚI (2026-12-06, SEO): link "Xem chi tiết →" tới phần mô tả đầy đủ trên trang /videos (neo theo tên công cụ).
+    slug: toolSlug(v),
+    hasContent: Boolean(String((lang === "vi" ? v.content_vi : v.content_en) || "").trim()),
   }));
 
   const planItems = (plans || []).map((p) => {
@@ -1022,6 +1034,8 @@ function OneToolsLandingInner({ videos, plans, release, country }) {
           letter-spacing: 0.01em;
         }
         .video-card p { font-size: 13.5px; color: var(--text-dim); margin: 0; }
+        .video-details-link { display: inline-block; margin-top: 10px; color: var(--accent); font-size: 13px; font-weight: 600; text-decoration: none; }
+        .video-details-link:hover { text-decoration: underline; }
 
         /* ---------- Pricing ---------- */
         .billing-toggle {
@@ -1454,7 +1468,7 @@ function OneToolsLandingInner({ videos, plans, release, country }) {
           </div>
           {toolItems.length > 12 && (
             <div className="tools-more">
-              <Link href="/videos" className="btn-primary tools-more-link">
+              <Link href={lang === "en" ? "/en/videos" : "/videos"} className="btn-primary tools-more-link">
                 {lang === "vi" ? "Xem thêm" : "View more"}
               </Link>
             </div>
@@ -1594,7 +1608,8 @@ function OneToolsLandingInner({ videos, plans, release, country }) {
         </div>
         <div className="footer-meta">
           <span className="mono">{t.footer.rights}</span>
-          <span className="mono">{t.footer.version}</span>
+          {/* SỬA (2026-12-06): hiện số phiên bản thật của bản phát hành mới nhất thay cho "OneTools v1.0" cố định. */}
+          <span className="mono">{release?.version ? `OneTools v${release.version}` : t.footer.version}</span>
         </div>
       </footer>
     </div>

@@ -9,6 +9,11 @@ export default function sitemap() {
     vi: `${BASE}/`,
     en: `${BASE}/en`,
   };
+  // MỚI (2026-12-06): trang hướng dẫn từng công cụ, 2 ngôn ngữ.
+  const guide = {
+    vi: `${BASE}/videos`,
+    en: `${BASE}/en/videos`,
+  };
 
   return [
     {
@@ -25,7 +30,20 @@ export default function sitemap() {
       priority: 1,
       alternates: { languages: home },
     },
-    { url: `${BASE}/videos`, lastModified: now, changeFrequency: "weekly", priority: 0.8 },
+    {
+      url: `${BASE}/videos`,
+      lastModified: now,
+      changeFrequency: "weekly",
+      priority: 0.8,
+      alternates: { languages: guide },
+    },
+    {
+      url: `${BASE}/en/videos`,
+      lastModified: now,
+      changeFrequency: "weekly",
+      priority: 0.8,
+      alternates: { languages: guide },
+    },
     { url: `${BASE}/terms`, lastModified: now, changeFrequency: "yearly", priority: 0.3 },
     { url: `${BASE}/privacy-policy`, lastModified: now, changeFrequency: "yearly", priority: 0.3 },
     { url: `${BASE}/refund-policy`, lastModified: now, changeFrequency: "yearly", priority: 0.3 },
