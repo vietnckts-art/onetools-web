@@ -2019,8 +2019,11 @@ const adminStyles = `
     .admin-table th, .admin-table td, .acq-list th, .acq-list td { white-space: nowrap; padding: 10px 12px; }
     .admin-table th, .acq-list th { font-size: 12px; }
     .admin-table td.wrap { white-space: normal; min-width: 200px; }
-    .acq-card { overflow: visible; }
-    .acq-card > .acq-list { border-radius: 0 0 6px 6px; }
+    /* Khung thẻ giữ overflow: hidden (bảng danh sách tự cuộn ngang bên trong). Bảng "Lượt tải về"
+       (Theo nguồn / Theo quốc gia): tên nguồn dài tự xuống dòng thay vì đẩy cột số ra ngoài khung. */
+    .acq-label { word-break: break-word; overflow-wrap: anywhere; }
+    .acq-table:not(.acq-list) td { padding: 10px 12px; }
+    .acq-num, .acq-pct { width: 44px; }
 
     .acq-kpi { padding: 14px 16px; }
     .acq-kpi-value { font-size: 28px; }
