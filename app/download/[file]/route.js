@@ -19,12 +19,21 @@ export const dynamic = "force-dynamic"; // không cache link đã ký
 const FILE_PATTERN = /^OneTools-Setup-(\d+\.\d+\.\d+)\.exe$/;
 const BOT_PATTERN = /bot|crawl|spider|slurp|preview|facebookexternalhit|whatsapp|zalo|telegram|skype|curl|wget|python|headless/i;
 
-const r2 = new AwsClient({
-  accessKeyId: process.env.R2_ACCESS_KEY_ID,
-  secretAccessKey: process.env.R2_SECRET_ACCESS_KEY,
-  service: "s3",
-  region: "auto",
-});
+// SỬA (2026-12-06): tạo AwsClient lần đầu khi có yêu cầu tải (không tạo ở cấp module) — tạo ở cấp module
+// thì `next build` thiếu biến R2 (VD bản Preview trên Vercel) báo "accessKeyId is a required option" và hỏng
+// cả bản build. Trên Production (có đủ biến) hoạt động y như cũ.
+let r2Client = null;
+function getR2() {
+  if (!r2Client) {
+    r2Client = new AwsClient({
+      accessKeyId: process.env.R2_ACCESS_KEY_ID,
+      secretAccessKey: process.env.R2_SECRET_ACCESS_KEY,
+      service: "s3",
+      region: "auto",
+    });
+  }
+  return r2Client;
+}
 
 function classify(request) {
   const ua = request.headers.get("user-agent") || "";
@@ -70,7 +79,7 @@ export async function GET(request, { params }) {
   url.searchParams.set("X-Amz-Expires", "3600"); // 1 giờ
 
   const [signed] = await Promise.all([
-    r2.sign(new Request(url, { method: "GET" }), { aws: { signQuery: true } }),
+    getR2().sign(new Request(url, { method: "GET" }), { aws: { signQuery: true } }),
     logDownload(request, m[1]),
   ]);
 

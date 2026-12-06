@@ -1,65 +1,52 @@
 import { headers } from "next/headers";
-import { createClient } from "@supabase/supabase-js";
 import LandingClient from "./LandingClient";
+import { getLandingData, buildSoftwareJsonLd } from "../lib/getLandingData";
 
-// Đây là Server Component (không có "use client") — chạy trên server lúc build/mỗi
-// request, lấy dữ liệu công khai (video, gói giá, bản cập nhật mới nhất) từ Supabase
-// rồi truyền xuống phần giao diện tương tác (LandingClient). Cách này giúp trang tải
-// nhanh vì dữ liệu đã có sẵn ngay từ lần render đầu tiên, không phải chờ gọi API phía
-// trình duyệt.
-async function getPageData() {
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+// Server Component — lấy dữ liệu công khai (video, gói giá, bản cập nhật mới nhất) từ Supabase trên server
+// rồi truyền xuống phần giao diện tương tác (LandingClient).
+//
+// SEO (2026-12-06): "/" là bản TIẾNG VIỆT, "/en" là bản TIẾNG ANH (app/en/page.jsx). Cả hai đều render
+// sẵn nội dung trên server để Google/Bing/Facebook đọc được, và khai báo hreflang trỏ chéo nhau.
+const TITLE_VI = "OneTools – Bộ Add-in cho Autodesk Revit | Tự động hoá BIM";
+const DESC_VI =
+  "OneTools – bộ add-in cho Autodesk Revit 2025–2027: ghi kích thước hàng loạt, quản lý sheet/view, kiểm tra mô hình, công cụ MEP… Tự động hoá từ chi tiết nhỏ đến quy trình BIM phức tạp. Dùng thử miễn phí 15 ngày.";
 
-  // Nếu chưa cấu hình biến môi trường Supabase, trả về dữ liệu rỗng —
-  // trang vẫn build và chạy được, chỉ hiển thị "Chưa có nội dung" ở các khu vực đó.
-  if (!supabaseUrl || !supabaseAnonKey) {
-    return { videos: [], plans: [], release: null };
-  }
-
-  try {
-    const supabase = createClient(supabaseUrl, supabaseAnonKey);
-
-    const [videosRes, plansRes, releaseRes] = await Promise.all([
-      supabase
-        .from("tool_videos")
-        .select("*")
-        .eq("is_published", true)
-        .order("sort_order", { ascending: true }),
-      supabase
-        .from("pricing_plans")
-        .select("*")
-        .eq("is_published", true)
-        .order("sort_order", { ascending: true }),
-      supabase
-        .from("releases")
-        .select("*")
-        .eq("is_latest", true)
-        .limit(1)
-        .maybeSingle(),
-    ]);
-
-    return {
-      videos: videosRes.data || [],
-      plans: plansRes.data || [],
-      release: releaseRes.data || null,
-    };
-  } catch (err) {
-    console.error("[Supabase] Lỗi khi tải dữ liệu trang chủ:", err.message);
-    return { videos: [], plans: [], release: null };
-  }
-}
+export const metadata = {
+  title: TITLE_VI,
+  description: DESC_VI,
+  alternates: {
+    canonical: "https://www.onetools-bim.com/",
+    languages: {
+      vi: "https://www.onetools-bim.com/",
+      en: "https://www.onetools-bim.com/en",
+      "x-default": "https://www.onetools-bim.com/",
+    },
+  },
+  openGraph: {
+    title: TITLE_VI,
+    description: DESC_VI,
+    url: "https://www.onetools-bim.com/",
+    siteName: "OneTools",
+    images: [{ url: "/og-image.png", width: 1200, height: 630 }],
+    locale: "vi_VN",
+    type: "website",
+  },
+};
 
 export const revalidate = 60; // Tự tải lại dữ liệu mới sau mỗi 60 giây
 
 export default async function Page() {
-  const { videos, plans, release } = await getPageData();
+  const { videos, plans, release } = await getLandingData();
 
-  // Vercel tự thêm header này = mã quốc gia 2 ký tự đoán từ IP khách truy cập (VD: "GB", "VN").
-  // Truyền xuống để Paddle.PricePreview() hiện giá đúng theo khu vực — KHÔNG suy đoán/mặc định
-  // quốc gia nào nếu header không có (local dev, hosting khác Vercel...), cứ để trống thì Paddle
-  // tự nhận diện theo IP phía client.
+  // Vercel tự thêm header này = mã quốc gia 2 ký tự đoán từ IP khách (VD: "GB", "VN") — truyền xuống để
+  // Paddle.PricePreview() hiện giá đúng khu vực. Không có header thì để trống, Paddle tự nhận diện phía client.
   const country = headers().get("x-vercel-ip-country") || null;
+  const jsonLd = buildSoftwareJsonLd({ lang: "vi", plans, release });
 
-  return <LandingClient videos={videos} plans={plans} release={release} country={country} />;
+  return (
+    <>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
+      <LandingClient videos={videos} plans={plans} release={release} country={country} initialLang="vi" />
+    </>
+  );
 }

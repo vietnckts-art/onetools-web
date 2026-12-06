@@ -14,12 +14,17 @@ export const dynamic = "force-dynamic";
 
 const VERSION_PATTERN = /^\d+\.\d+\.\d+$/;
 
-const r2 = new AwsClient({
-  accessKeyId: process.env.R2_ACCESS_KEY_ID,
-  secretAccessKey: process.env.R2_SECRET_ACCESS_KEY,
-  service: "s3",
-  region: "auto",
-});
+// SỬA (2026-12-06): tạo AwsClient bên trong hàm xử lý thay vì ở cấp module — tạo ở cấp module thì lúc
+// `next build` (VD bản Preview trên Vercel không có biến R2) sẽ báo "accessKeyId is a required option" và
+// làm hỏng cả bản build.
+function getR2() {
+  return new AwsClient({
+    accessKeyId: process.env.R2_ACCESS_KEY_ID,
+    secretAccessKey: process.env.R2_SECRET_ACCESS_KEY,
+    service: "s3",
+    region: "auto",
+  });
+}
 
 function json(body, status = 200) {
   return NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
@@ -47,7 +52,12 @@ export async function POST(request) {
     return json({ error: "Số phiên bản phải có dạng 1.5.0" }, 400);
   }
 
-  if (!process.env.R2_ACCOUNT_ID || !process.env.R2_BUCKET) {
+  if (
+    !process.env.R2_ACCOUNT_ID ||
+    !process.env.R2_BUCKET ||
+    !process.env.R2_ACCESS_KEY_ID ||
+    !process.env.R2_SECRET_ACCESS_KEY
+  ) {
     return json({ error: "Thiếu biến môi trường R2 trên server." }, 500);
   }
 
@@ -58,7 +68,7 @@ export async function POST(request) {
   );
   url.searchParams.set("X-Amz-Expires", "900"); // 15 phút
 
-  const signed = await r2.sign(new Request(url, { method: "PUT" }), {
+  const signed = await getR2().sign(new Request(url, { method: "PUT" }), {
     aws: { signQuery: true },
   });
 

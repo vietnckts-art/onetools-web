@@ -1,4 +1,5 @@
 import Script from "next/script";
+import { headers } from "next/headers";
 
 // Mô tả cập nhật 2026-10-23 (user yêu cầu): bản cũ chỉ nhắc "dimension cột, vách, cọc" — quá hẹp so với
 // bộ công cụ thật (Grid & Level, cửa/cửa sổ, cầu thang, phòng/không gian, đánh số lại, kiểm tra LOD &
@@ -13,14 +14,13 @@ export const metadata = {
   icons: {
     icon: "/logo.png",
   },
-  alternates: {
-    canonical: "https://www.onetools-bim.com/",
-  },
+  // SEO (2026-12-06): BỎ canonical "/" ở layout — layout áp cho MỌI trang, nên trang nào không tự khai báo
+  // canonical (VD /videos, /login) đều bị coi là bản trùng của trang chủ. Canonical + hreflang giờ đặt riêng
+  // trong app/page.jsx ("/") và app/en/page.jsx ("/en").
   openGraph: {
     title: "OneTools — Revit Add-in Suite",
     description:
       "OneTools — Bộ giải pháp Add-in chuyên nghiệp cho Autodesk Revit. Chuẩn xác trong từng tính năng, tự động hóa toàn bộ từ các chi tiết nhỏ đến quy trình BIM phức tạp.",
-    url: "https://www.onetools-bim.com/",
     siteName: "OneTools",
     images: [{ url: "/og-image.png", width: 1200, height: 630 }],
     locale: "vi_VN",
@@ -39,8 +39,11 @@ const GADS_ID = process.env.NEXT_PUBLIC_GADS_ID;
 const META_PIXEL_ID = process.env.NEXT_PUBLIC_META_PIXEL_ID;
 
 export default function RootLayout({ children }) {
+  // SEO (2026-12-06): thuộc tính lang của <html> theo đường dẫn — "/en..." = "en", còn lại "vi".
+  // Header "x-ot-lang" do middleware.js gắn vào mỗi request.
+  const htmlLang = headers().get("x-ot-lang") === "en" ? "en" : "vi";
   return (
-    <html lang="vi">
+    <html lang={htmlLang}>
       <body style={{ margin: 0, padding: 0 }}>
         {children}
         {GADS_ID && (

@@ -18,14 +18,14 @@ const STRINGS = {
   },
 };
 
-function detectInitialLang() {
-  if (typeof window === "undefined") return "vi";
+// SEO (2026-12-06): chỉ đọc lựa chọn khách đã lưu, không đoán theo navigator.language (bot Google chạy
+// trình duyệt tiếng Anh). Trang render sẵn tiếng Việt trên server, khách đã chọn EN sẽ đổi sau khi tải.
+function readSavedLang() {
   try {
     const saved = window.localStorage.getItem("onetools-lang");
     if (saved === "vi" || saved === "en") return saved;
   } catch (e) {}
-  const nav = (navigator.language || "vi").toLowerCase();
-  return nav.startsWith("vi") ? "vi" : "en";
+  return null;
 }
 
 function VideoCard({ tool, lang }) {
@@ -91,14 +91,13 @@ function extractYoutubeId(input) {
 
 export default function VideosPageClient({ videos }) {
   const [lang, setLang] = useState("vi");
-  const [mounted, setMounted] = useState(false);
 
+  // SEO (2026-12-06): bỏ "if (!mounted) return null" để server gửi sẵn nội dung (trước đây trang trống).
   useEffect(() => {
-    setLang(detectInitialLang());
-    setMounted(true);
+    const saved = readSavedLang();
+    if (saved) setLang(saved);
   }, []);
 
-  if (!mounted) return null;
   const t = STRINGS[lang];
 
   const toolItems = (videos || []).map((v) => ({
@@ -110,7 +109,9 @@ export default function VideosPageClient({ videos }) {
 
   return (
     <div className="videos-root">
-      <style>{`
+      {/* SEO (2026-12-06): nạp CSS qua dangerouslySetInnerHTML — viết thẳng CSS làm con của thẻ style thì server
+          mã hoá dấu nháy ' thành &#x27; làm lệch nội dung khi trang render sẵn trên server (lỗi hydration). */}
+      <style dangerouslySetInnerHTML={{ __html: `
         @import url('https://fonts.googleapis.com/css2?family=Oswald:wght@600;700&family=JetBrains+Mono:wght@400;500;600&family=Inter:wght@400;500;600&display=swap');
         .videos-root {
           --bg: #292929; --bg-raised: #323232; --line: #454545;
@@ -178,7 +179,7 @@ export default function VideosPageClient({ videos }) {
         @media (max-width: 720px) {
           .video-grid { grid-template-columns: 1fr; }
         }
-      `}</style>
+      ` }} />
       <nav className="videos-nav">
         <div className="container">
           <Link href="/">{t.back}</Link>
