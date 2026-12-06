@@ -129,7 +129,15 @@ export default function AdminPage() {
           Đăng xuất
         </button>
       </header>
-      <nav className="admin-tabs">
+      {/* SỬA (2026-12-06): trên điện thoại thanh tab cuộn ngang — bấm tab nào thì kéo tab đó vào giữa. */}
+      <nav
+        className="admin-tabs"
+        onClick={(e) => {
+          if (e.target instanceof HTMLElement && e.target.tagName === "BUTTON") {
+            e.target.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+          }
+        }}
+      >
         <button className={tab === "videos" ? "active" : ""} onClick={() => setTab("videos")}>
           Video hướng dẫn
         </button>
@@ -603,7 +611,7 @@ function PromotionsManager() {
         <tbody>
           {rows.map((r) => (
             <tr key={r.id}>
-              <td>{r.title_vi}</td>
+              <td className="wrap">{r.title_vi}</td>
               <td>{r.discount_percent}%</td>
               <td className="mono">{r.paddle_discount_code || "— (Paddle không giảm)"}</td>
               <td>{new Date(r.valid_from).toLocaleDateString("vi-VN")}</td>
@@ -779,7 +787,7 @@ function PromoCodesManager() {
                 {r.valid_to ? new Date(r.valid_to).toLocaleDateString("vi-VN") : "…"}
               </td>
               <td>{r.is_active ? "✓" : "—"}</td>
-              <td>{r.note || "—"}</td>
+              <td className="wrap">{r.note || "—"}</td>
               <td className="actions">
                 <button onClick={() => startEdit(r)}>Sửa</button>
                 <button className="danger" onClick={() => remove(r.id)}>Xoá</button>
@@ -1839,7 +1847,7 @@ function FeedbackManager() {
                 <div>{r.sender_email}</div>
                 <div style={{ color: "#6B6558", fontSize: 12 }}>{r.sender_phone}</div>
               </td>
-              <td style={{ maxWidth: 320 }}>{r.message}</td>
+              <td className="wrap" style={{ maxWidth: 320 }}>{r.message}</td>
               <td className="mono">{r.app_version}</td>
               <td>
                 {r.imageUrl ? (
@@ -1855,7 +1863,7 @@ function FeedbackManager() {
                   <span style={{ color: "#6B6558", fontSize: 12 }}>—</span>
                 )}
               </td>
-              <td style={{ minWidth: 220 }}>
+              <td className="wrap" style={{ minWidth: 220 }}>
                 <ReplyBox feedback={r} />
               </td>
             </tr>
@@ -1909,7 +1917,9 @@ const adminStyles = `
   .admin-table tbody tr:nth-child(even) td { background: #F8F7F4; }
   .admin-table tbody tr:hover td { background: #F1EEE8; }
   .admin-table .mono { font-family: monospace; color: #6B6558; }
-  .admin-table .actions { display: flex; gap: 8px; }
+  /* SỬA (2026-12-06): ô nút giữ kiểu ô bảng (display flex trên <td> làm lệch nền dòng và vỡ hàng khi cuộn ngang). */
+  .admin-table .actions { white-space: nowrap; }
+  .admin-table .actions button + button { margin-left: 8px; }
   .admin-table .actions button { background: #FFFFFF; border: 1px solid #D9D5CC; color: #222; padding: 5px 10px; cursor: pointer; font-size: 13.5px; border-radius: 4px; }
   .admin-table .actions button:hover { background: #F1EEE8; }
   .admin-table .actions button.danger { color: #C0392B; border-color: #E9C3BE; }
@@ -1981,4 +1991,41 @@ const adminStyles = `
   .lic-search:focus { outline: none; border-color: #B98236; }
   .acq-help div { margin-top: 8px; line-height: 1.8; padding: 10px 14px; background: #FFFFFF; border: 1px solid #E8E5DF; border-radius: 6px; }
   @media (max-width: 760px) { .acq-grid, .acq-kpis { grid-template-columns: 1fr; } }
+
+  /* SỬA (2026-12-06): giao diện ĐIỆN THOẠI cho mọi tab.
+     - Thanh tab: 1 hàng, vuốt ngang (trước đây 8 tab rớt dòng thành lưới lộn xộn).
+     - Mọi bảng: cuộn ngang trong khung, chữ không xuống dòng từng chữ (trước đây cột bên phải bị cắt mất
+       và tiêu đề như ƯU ĐÃI ĐẶC BIỆT bị bẻ mỗi chữ một dòng). Ô nội dung dài (class wrap) vẫn
+       xuống dòng nhưng giữ bề rộng tối thiểu để dễ đọc.
+     - Thu nhỏ lề, tiêu đề, số KPI cho vừa màn hình. Giao diện máy tính giữ nguyên. */
+  @media (max-width: 760px) {
+    .admin-header { padding: 12px 16px; }
+    .admin-header h1 { font-size: 18px; }
+    .admin-header button { padding: 7px 12px; font-size: 14px; }
+    .admin-tabs {
+      flex-wrap: nowrap; overflow-x: auto; gap: 0; padding: 0 8px;
+      -webkit-overflow-scrolling: touch; scrollbar-width: none;
+    }
+    .admin-tabs::-webkit-scrollbar { display: none; }
+    .admin-tabs button { flex: 0 0 auto; white-space: nowrap; padding: 12px 12px; font-size: 14.5px; }
+    .admin-main { padding: 16px 12px 48px; }
+    .admin-form { padding: 16px; }
+    .form-actions { flex-wrap: wrap; }
+
+    .admin-table, .acq-table.acq-list {
+      display: block; width: auto; max-width: 100%; overflow-x: auto;
+      -webkit-overflow-scrolling: touch; font-size: 14px;
+    }
+    .admin-table th, .admin-table td, .acq-list th, .acq-list td { white-space: nowrap; padding: 10px 12px; }
+    .admin-table th, .acq-list th { font-size: 12px; }
+    .admin-table td.wrap { white-space: normal; min-width: 200px; }
+    .acq-card { overflow: visible; }
+    .acq-card > .acq-list { border-radius: 0 0 6px 6px; }
+
+    .acq-kpi { padding: 14px 16px; }
+    .acq-kpi-value { font-size: 28px; }
+    .acq-toolbar { gap: 8px; }
+    .acq-check { margin-left: 0; }
+    .lic-search { min-width: 0; width: 100%; margin-left: 0; }
+  }
 `;

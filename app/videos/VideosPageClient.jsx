@@ -180,7 +180,9 @@ export default function VideosPageClient({ videos, lang: langProp = "vi" }) {
         .container { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
         .videos-nav { border-bottom: 1px solid var(--line); padding: 20px 0; }
         .videos-nav a { color: var(--accent); text-decoration: none; font-family: 'Inter', -apple-system, sans-serif; font-size: 13px; }
-        .videos-header { padding: 48px 0 32px; }
+        /* SỬA (2026-12-06): giữ lề trái/phải 24px của .container — "padding: 48px 0 32px" cũ làm tiêu đề và
+           đoạn giới thiệu dính sát mép màn hình trên điện thoại. */
+        .videos-header { padding: 48px 24px 32px; }
         .videos-header h1 {
           font-family: 'Oswald', sans-serif; text-transform: uppercase;
           font-size: 32px; font-weight: 700; margin: 0;
