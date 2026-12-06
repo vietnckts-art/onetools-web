@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef, createContext, useContext } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { supabase } from "../lib/supabaseClient";
 import { getPaddle } from "../lib/paddleClient";
 import { formatPaddleMinor, mapPricePreview } from "../lib/paddlePrice";
@@ -148,14 +149,16 @@ function extractYoutubeId(input) {
   return raw;
 }
 
-function detectInitialLang() {
-  if (typeof window === "undefined") return "vi";
+// SEO (2026-12-06): ngôn ngữ trang chủ giờ đi theo ĐƯỜNG DẪN — "/" = tiếng Việt, "/en" = tiếng Anh — để
+// Google index được cả 2 bản. Lựa chọn của khách vẫn lưu ở localStorage "onetools-lang" (các trang khác như
+// đăng nhập/điều khoản đọc chung key này). KHÔNG còn tự đoán theo navigator.language ở trang chủ: bot của
+// Google chạy trình duyệt tiếng Anh nên sẽ bị tự chuyển sang EN, làm Google hiểu sai trang tiếng Việt.
+function readSavedLang() {
   try {
     const saved = window.localStorage.getItem("onetools-lang");
     if (saved === "vi" || saved === "en") return saved;
   } catch (e) {}
-  const nav = (navigator.language || "vi").toLowerCase();
-  return nav.startsWith("vi") ? "vi" : "en";
+  return null;
 }
 
 const LangContext = createContext({ lang: "vi", t: DICT.vi, setLang: () => {} });
@@ -480,7 +483,9 @@ function OneToolsLandingInner({ videos, plans, release, country }) {
 
   return (
     <div className="ot-root">
-      <style>{`
+      {/* SEO (2026-12-06): nạp CSS qua dangerouslySetInnerHTML — viết thẳng CSS làm con của thẻ style thì server
+          mã hoá dấu nháy ' thành &#x27; làm lệch nội dung khi trang render sẵn trên server (lỗi hydration). */}
+      <style dangerouslySetInnerHTML={{ __html: `
         @import url('https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap');
 
         .ot-root {
@@ -1229,7 +1234,7 @@ function OneToolsLandingInner({ videos, plans, release, country }) {
           .nav-brand { font-size: 20px; }
           .lang-toggle button { padding: 5px 8px; font-size: 11px; }
         }
-      `}</style>
+      ` }} />
 
       <nav className="nav">
         <div className="nav-inner">
@@ -1385,7 +1390,9 @@ function OneToolsLandingInner({ videos, plans, release, country }) {
                 <span className="download-meta-label mono">{t.download.updatedLabel}</span>
                 <span className="download-meta-value">
                   {release
-                    ? new Date(release.published_at).toLocaleDateString(lang === "vi" ? "vi-VN" : "en-US")
+                    ? new Date(release.published_at).toLocaleDateString(lang === "vi" ? "vi-VN" : "en-US", {
+                        timeZone: "Asia/Ho_Chi_Minh",
+                      })
                     : t.download.updatedValue}
                 </span>
               </div>
@@ -1594,25 +1601,36 @@ function OneToolsLandingInner({ videos, plans, release, country }) {
   );
 }
 
-export default function OneToolsLanding({ videos, plans, release, country }) {
-  const [lang, setLangState] = useState("vi");
-  const [mounted, setMounted] = useState(false);
+export default function OneToolsLanding({ videos, plans, release, country, initialLang = "vi" }) {
+  // SEO (2026-12-06): bỏ "if (!mounted) return null" — trước đây server gửi về trang TRỐNG, toàn bộ nội dung
+  // chỉ hiện sau khi chạy JavaScript nên Google/Bing/Facebook gần như không đọc được gì. Giờ nội dung render
+  // sẵn trên server theo ngôn ngữ của đường dẫn (initialLang do app/page.jsx hoặc app/en/page.jsx truyền vào).
+  const lang = initialLang === "en" ? "en" : "vi";
+  const router = useRouter();
 
   useEffect(() => {
-    setLangState(detectInitialLang());
-    setMounted(true);
     // MỚI (2026-11-23): ghi nhớ khách đến từ quảng cáo nào (UTM / gclid / fbclid / referrer).
     captureAttribution();
-  }, []);
 
+    if (lang === "en") {
+      // Vào trang /en (VD từ link quảng cáo quốc tế) → nhớ lựa chọn tiếng Anh, giống EnRedirect cũ.
+      try {
+        window.localStorage.setItem("onetools-lang", "en");
+      } catch (e) {}
+    } else if (readSavedLang() === "en") {
+      // Khách từng chọn tiếng Anh mà mở "/" → đưa sang "/en" (giữ nguyên UTM và #anchor).
+      router.replace("/en" + window.location.search + window.location.hash);
+    }
+  }, [lang, router]);
+
+  // Đổi ngôn ngữ = chuyển giữa "/" và "/en" (mỗi ngôn ngữ một đường dẫn riêng để Google index được).
   const setLang = (next) => {
-    setLangState(next);
+    if (next === lang) return;
     try {
       window.localStorage.setItem("onetools-lang", next);
     } catch (e) {}
+    router.push((next === "en" ? "/en" : "/") + window.location.search + window.location.hash);
   };
-
-  if (!mounted) return null;
 
   return (
     <LangContext.Provider value={{ lang, t: DICT[lang], setLang }}>
