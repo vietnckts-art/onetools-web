@@ -889,6 +889,51 @@ function CountTable({ title, rows, isCountry, note, unit = "lượt" }) {
   );
 }
 
+// MỚI (2026-12-05): đăng ký trong Revit không có quốc gia theo IP, chỉ có vùng Windows (os_region).
+// Máy Windows tiếng Anh thường để vùng mặc định "US" dù người dùng ở nơi khác -> nếu vùng Windows
+// không khớp múi giờ thì ĐOÁN quốc gia theo múi giờ (hiển thị kèm dấu "?").
+// Mỗi múi giờ Windows: danh sách các nước hợp lý; nước đầu tiên là nước đoán khi vùng Windows không khớp.
+const TZ_COUNTRIES = {
+  "SE Asia Standard Time": ["VN", "TH", "KH", "LA", "ID"],
+  "India Standard Time": ["IN", "LK"],
+  "Sri Lanka Standard Time": ["LK"],
+  "Singapore Standard Time": ["SG", "MY", "PH", "ID", "BN"],
+  "China Standard Time": ["CN", "HK", "MO"],
+  "Taipei Standard Time": ["TW"],
+  "Tokyo Standard Time": ["JP"],
+  "Korea Standard Time": ["KR"],
+  "Myanmar Standard Time": ["MM"],
+  "Bangladesh Standard Time": ["BD"],
+  "Pakistan Standard Time": ["PK"],
+  "Arabian Standard Time": ["AE", "OM"],
+  "Arab Standard Time": ["SA", "KW", "QA", "BH"],
+  "GMT Standard Time": ["GB", "IE", "PT"],
+  "AUS Eastern Standard Time": ["AU"],
+  "E. Australia Standard Time": ["AU"],
+  "Cen. Australia Standard Time": ["AU"],
+  "AUS Central Standard Time": ["AU"],
+  "W. Australia Standard Time": ["AU"],
+  "Tasmania Standard Time": ["AU"],
+  "New Zealand Standard Time": ["NZ"],
+  "Eastern Standard Time": ["US", "CA"],
+  "Central Standard Time": ["US", "CA"],
+  "Mountain Standard Time": ["US", "CA"],
+  "US Mountain Standard Time": ["US"],
+  "Pacific Standard Time": ["US", "CA"],
+  "Alaskan Standard Time": ["US"],
+  "Hawaiian Standard Time": ["US"],
+};
+
+// Trả về { code, guessed, region } cho 1 lượt đăng ký.
+function signupCountryInfo(r) {
+  if (r.country) return { code: r.country.toUpperCase(), guessed: false };      // đăng ký web: theo IP
+  const region = r.os_region ? r.os_region.toUpperCase() : null;
+  const plausible = TZ_COUNTRIES[r.time_zone || ""];
+  if (!plausible) return { code: region, guessed: false };                      // múi giờ lạ: giữ vùng Windows
+  if (region && plausible.includes(region)) return { code: region, guessed: false };
+  return { code: plausible[0], guessed: true, region };                         // vùng Windows không khớp múi giờ
+}
+
 function AcquisitionManager() {
   const [days, setDays] = useState(30);
   const [downloads, setDownloads] = useState([]);
@@ -929,7 +974,7 @@ function AcquisitionManager() {
   useEffect(() => { load(); }, [load]);
 
   // Quốc gia khi đăng ký: ưu tiên quốc gia theo IP (đăng ký trên web), nếu không có thì vùng Windows (đăng ký trong Revit).
-  const signupCountry = (r) => r.country || r.os_region;
+  const signupCountry = (r) => signupCountryInfo(r).code;
   const signupSource = (r) => r.utm_source || (r.via === "addin" ? "trong Revit (không rõ quảng cáo)" : null);
   const sourceLabel = (r) => (r.utm_source ? r.utm_source + (r.utm_campaign ? " · " + r.utm_campaign : "") : null);
 
@@ -995,7 +1040,7 @@ function AcquisitionManager() {
               title="Theo quốc gia"
               rows={countBy(signups, signupCountry)}
               isCountry
-              note="Đăng ký trên web: theo IP · Đăng ký trong Revit: theo vùng cài trong Windows."
+              note="Đăng ký trên web: theo IP · Đăng ký trong Revit: theo vùng Windows; nếu vùng Windows không khớp múi giờ (vd máy ở VN để vùng US) thì đoán theo múi giờ - dòng đó có dấu ? trong danh sách bên dưới."
             />
           </div>
 
@@ -1021,7 +1066,21 @@ function AcquisitionManager() {
                         {r.via === "web" ? "Web" : r.via === "addin" ? "Revit" + (r.channel === "store" ? " · Store" : "") : r.via || "—"}
                       </span>
                     </td>
-                    <td>{signupCountry(r) ? countryLabel(signupCountry(r)) : "—"}</td>
+                    <td>
+                      {(() => {
+                        const ci = signupCountryInfo(r);
+                        if (!ci.code) return "—";
+                        if (!ci.guessed) return countryLabel(ci.code);
+                        return (
+                          <span
+                            className="acq-guess"
+                            title={`Đoán theo múi giờ (${r.time_zone}). Vùng Windows ghi: ${ci.region || "trống"}`}
+                          >
+                            {countryLabel(ci.code)} ?
+                          </span>
+                        );
+                      })()}
+                    </td>
                     <td className="acq-small">{[r.os_language, r.time_zone].filter(Boolean).join(" · ") || "—"}</td>
                     <td>{sourceLabel(r) ? <span className="acq-tag src">{sourceLabel(r)}</span> : <span className="acq-muted">—</span>}</td>
                   </tr>
@@ -1975,6 +2034,7 @@ const adminStyles = `
   .acq-tag.src { color: #2E6B37; border-color: #BFDDC3; background: #ECF6EE; }
   .acq-help { margin-top: 26px; font-size: 14px; color: #6B6558; }
   .acq-help summary { cursor: pointer; }
+  .acq-guess { color: #8A8478; font-style: italic; border-bottom: 1px dotted #B9B3A6; cursor: help; }
   .lic-kpi { cursor: pointer; transition: box-shadow 0.15s; }
   .lic-kpi:hover { box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
   .lic-kpi.on { border-color: #B98236; box-shadow: 0 0 0 1px #B98236; }
