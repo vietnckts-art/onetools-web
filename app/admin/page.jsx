@@ -150,6 +150,9 @@ export default function AdminPage() {
         <button className={tab === "promo_codes" ? "active" : ""} onClick={() => setTab("promo_codes")}>
           Mã khuyến mãi
         </button>
+        <button className={tab === "announcements" ? "active" : ""} onClick={() => setTab("announcements")}>
+          Thông báo add-in
+        </button>
         <button className={tab === "releases" ? "active" : ""} onClick={() => setTab("releases")}>
           Bản cập nhật
         </button>
@@ -168,6 +171,7 @@ export default function AdminPage() {
         {tab === "pricing" && <PricingManager />}
         {tab === "promotions" && <PromotionsManager />}
         {tab === "promo_codes" && <PromoCodesManager />}
+        {tab === "announcements" && <AnnouncementsManager />}
         {tab === "releases" && <ReleasesManager />}
         {tab === "feedback" && <FeedbackManager />}
         {tab === "acquisition" && <AcquisitionManager />}
@@ -1948,6 +1952,376 @@ function FeedbackManager() {
           <img src={lightboxUrl} alt="Ảnh đính kèm phóng to" style={{ maxWidth: "90%", maxHeight: "90%", objectFit: "contain" }} />
         </div>
       )}
+    </div>
+  );
+}
+
+// =====================================================================
+// THÔNG BÁO GỬI TỚI ADD-IN (2026-12-10) — khuyến mại / tin mới / lưu ý, hiện trong Revit (hộp nhỏ góc dưới-phải
+// + chấm đỏ trên nút ONETOOLS / Support) mà KHÔNG cần phát hành bản add-in mới.
+// Bảng announcements + announcement_events: sql/schema_announcements.sql. Add-in lấy qua Edge Function
+// supabase/functions/get-announcements (lọc theo đối tượng / kênh / phiên bản / thời gian).
+// =====================================================================
+const ANN_AUDIENCES = [
+  { key: "guest", label: "Chưa đăng nhập" },
+  { key: "trial", label: "Đang dùng thử (Trial)" },
+  { key: "free", label: "Hết hạn / bản Free" },
+  { key: "pro", label: "Đã mua (Pro)" },
+];
+const ANN_KINDS = { promo: "Khuyến mại", news: "Tin mới", warning: "Lưu ý" };
+const ANN_KIND_COLORS = { promo: "#E67E22", news: "#2C6FB7", warning: "#C0392B" };
+
+function toLocalInput(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+const EMPTY_ANNOUNCEMENT = {
+  kind: "promo",
+  title_vi: "",
+  title_en: "",
+  body_vi: "",
+  body_en: "",
+  link_url: "",
+  button_vi: "",
+  button_en: "",
+  audience: ["all"],
+  channel: "web",
+  min_version: "",
+  max_version: "",
+  starts_at: "",
+  ends_at: "",
+  show_toast: true,
+  priority: 0,
+  is_active: true,
+};
+
+function AnnouncementsManager() {
+  const [rows, setRows] = useState([]);
+  const [stats, setStats] = useState({});
+  const [loading, setLoading] = useState(true);
+  const [editing, setEditing] = useState(null);
+  const [form, setForm] = useState(EMPTY_ANNOUNCEMENT);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const [loadError, setLoadError] = useState("");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const { data, error } = await supabase.from("announcements").select("*").order("created_at", { ascending: false });
+    setLoadError(error ? error.message + " — có thể chưa chạy sql/schema_announcements.sql trong Supabase." : "");
+    setRows(data || []);
+    const { data: st } = await supabase.rpc("announcement_stats");
+    const map = {};
+    (st || []).forEach((r) => { map[r.announcement_id] = r; });
+    setStats(map);
+    setLoading(false);
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+
+  const startNew = () => {
+    setEditing("new");
+    setForm({ ...EMPTY_ANNOUNCEMENT, starts_at: toLocalInput(new Date().toISOString()) });
+    setSaveError("");
+  };
+  const startEdit = (r) => {
+    setEditing(r.id);
+    setForm({
+      ...EMPTY_ANNOUNCEMENT,
+      ...r,
+      body_vi: r.body_vi || "",
+      body_en: r.body_en || "",
+      link_url: r.link_url || "",
+      button_vi: r.button_vi || "",
+      button_en: r.button_en || "",
+      min_version: r.min_version || "",
+      max_version: r.max_version || "",
+      audience: r.audience && r.audience.length ? r.audience : ["all"],
+      starts_at: toLocalInput(r.starts_at),
+      ends_at: toLocalInput(r.ends_at),
+    });
+    setSaveError("");
+  };
+  const duplicate = (r) => {
+    startEdit(r);
+    setEditing("new");
+    setForm((f) => ({ ...f, is_active: false, starts_at: toLocalInput(new Date().toISOString()) }));
+  };
+  const cancel = () => {
+    setEditing(null);
+    setForm(EMPTY_ANNOUNCEMENT);
+    setSaveError("");
+  };
+
+  const save = async () => {
+    if (!form.title_vi.trim() || !form.title_en.trim()) {
+      setSaveError("Cần nhập tiêu đề cả VI và EN.");
+      return;
+    }
+    const link = form.link_url.trim();
+    if (link && !/^https?:\/\//i.test(link)) {
+      setSaveError("Link phải bắt đầu bằng https://");
+      return;
+    }
+    if (!form.audience.length) {
+      setSaveError("Chọn ít nhất 1 nhóm người nhận.");
+      return;
+    }
+    if (form.ends_at && form.starts_at && new Date(form.ends_at) <= new Date(form.starts_at)) {
+      setSaveError("Thời điểm kết thúc phải sau thời điểm bắt đầu.");
+      return;
+    }
+    setSaving(true);
+    setSaveError("");
+    const payload = {
+      kind: form.kind,
+      title_vi: form.title_vi.trim(),
+      title_en: form.title_en.trim(),
+      body_vi: form.body_vi.trim(),
+      body_en: form.body_en.trim(),
+      link_url: link || null,
+      button_vi: form.button_vi.trim() || null,
+      button_en: form.button_en.trim() || null,
+      audience: form.audience,
+      channel: form.channel,
+      min_version: form.min_version.trim() || null,
+      max_version: form.max_version.trim() || null,
+      starts_at: form.starts_at ? new Date(form.starts_at).toISOString() : new Date().toISOString(),
+      ends_at: form.ends_at ? new Date(form.ends_at).toISOString() : null,
+      show_toast: form.show_toast,
+      priority: Number(form.priority) || 0,
+      is_active: form.is_active,
+    };
+    const { error } =
+      editing === "new"
+        ? await supabase.from("announcements").insert([payload])
+        : await supabase.from("announcements").update(payload).eq("id", editing);
+    setSaving(false);
+    if (error) {
+      setSaveError("Lưu thất bại: " + error.message);
+      return;
+    }
+    cancel();
+    load();
+  };
+
+  const remove = async (id) => {
+    if (!confirm("Xoá thông báo này? Thống kê của nó cũng bị xoá. Muốn tạm ẩn thì bỏ tick \"Bật\" thay vì xoá.")) return;
+    await supabase.from("announcements").delete().eq("id", id);
+    load();
+  };
+
+  const toggleActive = async (r) => {
+    await supabase.from("announcements").update({ is_active: !r.is_active }).eq("id", r.id);
+    load();
+  };
+
+  const liveState = (r) => {
+    const now = new Date();
+    if (!r.is_active) return "Tắt";
+    if (new Date(r.starts_at) > now) return "Chờ tới ngày";
+    if (r.ends_at && new Date(r.ends_at) <= now) return "Đã hết hạn";
+    return "✓ Đang gửi";
+  };
+
+  const audienceText = (a) =>
+    !a || a.includes("all") ? "Tất cả" : a.map((k) => ANN_AUDIENCES.find((x) => x.key === k)?.label || k).join(", ");
+
+  if (loading) return <p>Đang tải...</p>;
+
+  return (
+    <div>
+      <p style={{ fontSize: 12.5, color: "#6B6558", marginTop: -8, marginBottom: 18, maxWidth: 640 }}>
+        Thông báo hiện trong Revit ở các máy đã cài OneTools (bản có tính năng Thông báo trở lên): hộp nhỏ góc dưới-phải
+        1 lần + chấm đỏ trên nút ONETOOLS / Support cho tới khi người dùng mở xem. Add-in lấy thông báo mỗi lần mở Revit —
+        sửa / tắt ở đây là có hiệu lực từ lần mở Revit tiếp theo.
+      </p>
+      {loadError && <p style={{ color: "#C0392B", fontSize: 13 }}>{loadError}</p>}
+      {editing ? (
+        <AnnouncementForm form={form} setForm={setForm} onSave={save} onCancel={cancel} saving={saving} saveError={saveError} />
+      ) : (
+        <button className="btn-primary" onClick={startNew}>+ Thêm thông báo</button>
+      )}
+
+      <table className="admin-table">
+        <thead>
+          <tr>
+            <th>Loại</th><th>Tiêu đề (VI)</th><th>Gửi tới</th><th>Kênh</th><th>Thời gian</th><th>Trạng thái</th>
+            <th title="Số máy khác nhau">Đã thấy</th><th title="Số máy đã bấm nút">Bấm</th><th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => {
+            const s = stats[r.id] || {};
+            const shown = Number(s.shown || 0);
+            const clicked = Number(s.clicked || 0);
+            return (
+              <tr key={r.id}>
+                <td><span style={{ color: ANN_KIND_COLORS[r.kind], fontWeight: 600 }}>{ANN_KINDS[r.kind] || r.kind}</span></td>
+                <td className="wrap">{r.title_vi}</td>
+                <td className="wrap">{audienceText(r.audience)}</td>
+                <td>{r.channel === "all" ? "Web + Store" : r.channel === "store" ? "Store" : "Web"}</td>
+                <td style={{ fontSize: 13 }}>
+                  {new Date(r.starts_at).toLocaleDateString("vi-VN")}
+                  {" → "}
+                  {r.ends_at ? new Date(r.ends_at).toLocaleDateString("vi-VN") : "không hạn"}
+                </td>
+                <td>{liveState(r)}</td>
+                <td>{shown}</td>
+                <td>{clicked}{shown > 0 && clicked > 0 ? ` (${Math.round((clicked * 100) / shown)}%)` : ""}</td>
+                <td className="actions">
+                  <button onClick={() => startEdit(r)}>Sửa</button>
+                  <button onClick={() => duplicate(r)}>Nhân bản</button>
+                  <button onClick={() => toggleActive(r)}>{r.is_active ? "Tắt" : "Bật"}</button>
+                  <button className="danger" onClick={() => remove(r.id)}>Xoá</button>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function AnnouncementForm({ form, setForm, onSave, onCancel, saving, saveError }) {
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+  const [previewEn, setPreviewEn] = useState(false);
+  const allAudience = form.audience.includes("all");
+  const toggleAudience = (key) => {
+    if (key === "all") {
+      setForm({ ...form, audience: allAudience ? [] : ["all"] });
+      return;
+    }
+    const cur = form.audience.filter((k) => k !== "all");
+    setForm({ ...form, audience: cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key] });
+  };
+  const selectStyle = { width: "100%", padding: "9px 11px", border: "1px solid #D9D5CC", borderRadius: 4, fontSize: 15, background: "#fff" };
+  const two = { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 };
+
+  return (
+    <div className="admin-form" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) 360px", gap: 28, alignItems: "start" }}>
+      <div>
+        <div style={two}>
+          <div className="form-row">
+            <label>Loại</label>
+            <select style={selectStyle} value={form.kind} onChange={set("kind")}>
+              <option value="promo">Khuyến mại (cam)</option>
+              <option value="news">Tin mới (xanh)</option>
+              <option value="warning">Lưu ý (đỏ)</option>
+            </select>
+          </div>
+          <div className="form-row">
+            <label>Kênh</label>
+            <select style={selectStyle} value={form.channel} onChange={set("channel")}>
+              <option value="web">Bản web (onetools-bim.com)</option>
+              <option value="store">Bản Autodesk App Store</option>
+              <option value="all">Cả hai</option>
+            </select>
+          </div>
+        </div>
+        {form.channel !== "web" && form.kind === "promo" && (
+          <p style={{ color: "#A06C28", fontSize: 12.5, marginTop: -6 }}>
+            Lưu ý: Autodesk có thể không cho bản Store quảng cáo / dẫn link mua ngoài Store — nên để khuyến mại chỉ cho bản web.
+          </p>
+        )}
+        <div className="form-row"><label>Tiêu đề (VI)</label><input value={form.title_vi} onChange={set("title_vi")} placeholder="vd: Giảm 30% gói Pro đến hết 31/12" /></div>
+        <div className="form-row"><label>Tiêu đề (EN)</label><input value={form.title_en} onChange={set("title_en")} placeholder="e.g. 30% off Pro until Dec 31" /></div>
+        <div className="form-row"><label>Nội dung (VI) — không bắt buộc, hộp nhỏ hiện tối đa ~4 dòng</label><textarea value={form.body_vi} onChange={set("body_vi")} rows={3} /></div>
+        <div className="form-row"><label>Nội dung (EN)</label><textarea value={form.body_en} onChange={set("body_en")} rows={3} /></div>
+        <div className="form-row"><label>Link khi bấm nút — không bắt buộc (để trống = không có nút)</label><input value={form.link_url} onChange={set("link_url")} placeholder="https://onetools-bim.com/#pricing" /></div>
+        <div style={two}>
+          <div className="form-row"><label>Chữ trên nút (VI)</label><input value={form.button_vi} onChange={set("button_vi")} placeholder="Xem chi tiết" /></div>
+          <div className="form-row"><label>Chữ trên nút (EN)</label><input value={form.button_en} onChange={set("button_en")} placeholder="Learn more" /></div>
+        </div>
+        <div className="form-row">
+          <label>Gửi tới</label>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 18px", fontSize: 14.5 }}>
+            <label style={{ display: "flex", gap: 6, alignItems: "center", color: "#222", margin: 0 }}>
+              <input type="checkbox" style={{ width: "auto" }} checked={allAudience} onChange={() => toggleAudience("all")} /> Tất cả
+            </label>
+            {ANN_AUDIENCES.map((a) => (
+              <label key={a.key} style={{ display: "flex", gap: 6, alignItems: "center", color: allAudience ? "#AAA" : "#222", margin: 0 }}>
+                <input type="checkbox" style={{ width: "auto" }} disabled={allAudience} checked={!allAudience && form.audience.includes(a.key)} onChange={() => toggleAudience(a.key)} /> {a.label}
+              </label>
+            ))}
+          </div>
+        </div>
+        <div style={two}>
+          <div className="form-row"><label>Bắt đầu gửi</label><input type="datetime-local" value={form.starts_at} onChange={set("starts_at")} /></div>
+          <div className="form-row"><label>Kết thúc — để trống = không hạn</label><input type="datetime-local" value={form.ends_at} onChange={set("ends_at")} /></div>
+        </div>
+        <div style={two}>
+          <div className="form-row"><label>Chỉ máy từ phiên bản — không bắt buộc</label><input value={form.min_version} onChange={set("min_version")} placeholder="vd: 1.4.2" /></div>
+          <div className="form-row"><label>Đến phiên bản — không bắt buộc</label><input value={form.max_version} onChange={set("max_version")} placeholder="vd: 1.4.9" /></div>
+        </div>
+        <div style={two}>
+          <div className="form-row"><label>Độ ưu tiên (số lớn hiện trước)</label><input type="number" value={form.priority} onChange={set("priority")} /></div>
+          <div />
+        </div>
+        <div className="form-row checkbox">
+          <label><input type="checkbox" checked={form.show_toast} onChange={(e) => setForm({ ...form, show_toast: e.target.checked })} /> Hiện hộp nhỏ góc dưới-phải Revit (1 lần mỗi máy). Bỏ tick = chỉ chấm đỏ trên nút ONETOOLS.</label>
+        </div>
+        <div className="form-row checkbox">
+          <label><input type="checkbox" checked={form.is_active} onChange={(e) => setForm({ ...form, is_active: e.target.checked })} /> Bật</label>
+        </div>
+        <div className="form-actions">
+          <button className="btn-primary" onClick={onSave} disabled={saving}>{saving ? "Đang lưu..." : "Lưu"}</button>
+          <button className="btn-ghost" onClick={onCancel}>Huỷ</button>
+        </div>
+        {saveError && <p style={{ color: "#C0392B", fontSize: 12.5, marginTop: 10 }}>{saveError}</p>}
+      </div>
+
+      <div style={{ position: "sticky", top: 16 }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+          <span style={{ fontSize: 13, color: "#6B6558", fontWeight: 600 }}>XEM TRƯỚC TRONG REVIT</span>
+          <span style={{ fontSize: 13 }}>
+            <button className="btn-ghost" style={{ padding: "3px 10px", fontSize: 12.5, fontWeight: previewEn ? 400 : 700 }} onClick={() => setPreviewEn(false)}>VI</button>{" "}
+            <button className="btn-ghost" style={{ padding: "3px 10px", fontSize: 12.5, fontWeight: previewEn ? 700 : 400 }} onClick={() => setPreviewEn(true)}>EN</button>
+          </span>
+        </div>
+        <AnnouncementToastPreview form={form} en={previewEn} />
+      </div>
+    </div>
+  );
+}
+
+// Mô phỏng hộp nhỏ của add-in (AnnouncementToast trong License\AnnouncementWindows.cs)
+function AnnouncementToastPreview({ form, en }) {
+  const color = ANN_KIND_COLORS[form.kind] || "#2C6FB7";
+  const kindLabel = en ? { promo: "Promotion", news: "News", warning: "Notice" }[form.kind] : ANN_KINDS[form.kind];
+  const title = (en ? form.title_en : form.title_vi) || (en ? form.title_vi : form.title_en) || (en ? "Title" : "Tiêu đề");
+  const body = (en ? form.body_en : form.body_vi) || (en ? form.body_vi : form.body_en);
+  const btn = (en ? form.button_en : form.button_vi) || (en ? "Learn more" : "Xem chi tiết");
+  const btnStyle = { padding: "4px 12px", fontSize: 12, border: "1px solid #ADADAD", background: "#E1E1E1", fontFamily: "Segoe UI, sans-serif", marginLeft: 8 };
+  return (
+    <div style={{ width: 360, background: "#fff", border: "1px solid #9A9A9A", boxShadow: "0 4px 16px rgba(0,0,0,0.18)", fontFamily: "Segoe UI, sans-serif", fontSize: 12, color: "#222" }}>
+      <div style={{ height: 22, background: "#fff", borderBottom: "1px solid #E5E5E5", display: "flex", justifyContent: "space-between", alignItems: "center", padding: "0 8px", fontSize: 11.5 }}>
+        <span>OneTools</span><span style={{ color: "#555" }}>✕</span>
+      </div>
+      <div style={{ display: "flex" }}>
+        <div style={{ width: 4, background: color }} />
+        <div style={{ padding: "12px 14px", flex: 1 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
+            <img src="/logo.png" alt="" width={18} height={18} onError={(e) => { e.currentTarget.style.display = "none"; }} />
+            <span style={{ background: color + "22", color, fontSize: 11, fontWeight: 600, padding: "1px 6px", borderRadius: 3 }}>{kindLabel}</span>
+          </div>
+          <div style={{ fontWeight: 700, fontSize: 13.5, marginBottom: 4, whiteSpace: "pre-wrap" }}>{title}</div>
+          {body && (
+            <div style={{ color: "#606060", whiteSpace: "pre-wrap", maxHeight: 70, overflow: "hidden" }}>{body}</div>
+          )}
+          <div style={{ display: "flex", justifyContent: "flex-end", marginTop: 10 }}>
+            {form.link_url.trim() && (
+              <button style={{ ...btnStyle, marginLeft: 0, background: "#B87333", borderColor: "#B87333", color: "#fff", fontWeight: 600 }}>{btn}</button>
+            )}
+            <button style={{ ...btnStyle, marginLeft: form.link_url.trim() ? 8 : 0 }}>{en ? "View all" : "Xem tất cả"}</button>
+            <button style={btnStyle}>{en ? "Later" : "Để sau"}</button>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }
