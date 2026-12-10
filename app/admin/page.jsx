@@ -82,7 +82,7 @@ export default function AdminPage() {
   const router = useRouter();
   const [checking, setChecking] = useState(true);
   const [authorized, setAuthorized] = useState(false);
-  const [tab, setTab] = useState("videos");
+  const [tab, setTab] = useState("releases");   // tab đầu tiên = Bản cập nhật
 
   useEffect(() => {
     (async () => {
@@ -138,32 +138,32 @@ export default function AdminPage() {
           }
         }}
       >
-        <button className={tab === "videos" ? "active" : ""} onClick={() => setTab("videos")}>
-          Video hướng dẫn
-        </button>
-        <button className={tab === "pricing" ? "active" : ""} onClick={() => setTab("pricing")}>
-          Gói giá
-        </button>
-        <button className={tab === "promotions" ? "active" : ""} onClick={() => setTab("promotions")}>
-          Khuyến mại
-        </button>
-        <button className={tab === "promo_codes" ? "active" : ""} onClick={() => setTab("promo_codes")}>
-          Mã khuyến mãi
-        </button>
-        <button className={tab === "announcements" ? "active" : ""} onClick={() => setTab("announcements")}>
-          Thông báo add-in
-        </button>
         <button className={tab === "releases" ? "active" : ""} onClick={() => setTab("releases")}>
           Bản cập nhật
-        </button>
-        <button className={tab === "feedback" ? "active" : ""} onClick={() => setTab("feedback")}>
-          Phản hồi
         </button>
         <button className={tab === "acquisition" ? "active" : ""} onClick={() => setTab("acquisition")}>
           Nguồn khách
         </button>
         <button className={tab === "licenses" ? "active" : ""} onClick={() => setTab("licenses")}>
           Key còn hạn
+        </button>
+        <button className={tab === "videos" ? "active" : ""} onClick={() => setTab("videos")}>
+          Video hướng dẫn
+        </button>
+        <button className={tab === "announcements" ? "active" : ""} onClick={() => setTab("announcements")}>
+          Thông báo add-in
+        </button>
+        <button className={tab === "promo_codes" ? "active" : ""} onClick={() => setTab("promo_codes")}>
+          Mã khuyến mãi
+        </button>
+        <button className={tab === "promotions" ? "active" : ""} onClick={() => setTab("promotions")}>
+          Khuyến mại
+        </button>
+        <button className={tab === "pricing" ? "active" : ""} onClick={() => setTab("pricing")}>
+          Gói giá
+        </button>
+        <button className={tab === "feedback" ? "active" : ""} onClick={() => setTab("feedback")}>
+          Phản hồi
         </button>
       </nav>
       <main className="admin-main">
@@ -2334,10 +2334,10 @@ const adminStyles = `
   /* mọi tab căn giữa trang, rộng tối đa 1200px; viền ngang vẫn tràn hết chiều rộng. */
   .admin-header { display: flex; justify-content: space-between; align-items: center; padding: 22px max(32px, calc((100% - 1200px) / 2)); background: #FFFFFF; border-bottom: 1px solid #E8E5DF; }
   .admin-header h1 { font-size: 21px; margin: 0; color: #222; }
-  .admin-tabs { display: flex; gap: 4px; padding: 0 max(32px, calc((100% - 1200px) / 2)); background: #FFFFFF; border-bottom: 1px solid #D9D5CC; flex-wrap: wrap; }
-  .admin-tabs button { padding: 14px 20px; background: transparent; border: none; color: #6B6558; cursor: pointer; font-size: 15.5px; border-bottom: 3px solid transparent; }
-  .admin-tabs button:hover { color: #222; }
-  .admin-tabs button.active { color: #A06C28; border-bottom-color: #B98236; font-weight: 600; }
+  .admin-tabs { display: flex; gap: 2px; padding: 0 max(24px, calc((100% - 1200px) / 2)); background: #FFFFFF; border-bottom: 1px solid #D9D5CC; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
+  .admin-tabs button { flex: 0 0 auto; white-space: nowrap; padding: 13px 14px 11px; background: transparent; border: none; color: #3F3A31; cursor: pointer; font-size: 15px; font-weight: 500; border-bottom: 3px solid transparent; border-radius: 4px 4px 0 0; transition: background 0.15s, color 0.15s; }
+  .admin-tabs button:hover { color: #111; background: #F4F1EA; }
+  .admin-tabs button.active { color: #8A5A1C; background: #FBF4E8; border-bottom-color: #B98236; font-weight: 700; }
   .admin-main { padding: 32px 32px 60px; max-width: 1200px; margin: 0 auto; box-sizing: border-box; }
   .btn-primary { background: #B98236; color: #FFFFFF; border: none; padding: 11px 20px; font-weight: 600; cursor: pointer; font-size: 14.5px; margin-bottom: 20px; border-radius: 4px; }
   .btn-primary:hover { background: #A06C28; }
