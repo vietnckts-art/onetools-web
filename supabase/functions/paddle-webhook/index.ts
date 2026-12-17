@@ -30,17 +30,32 @@ const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 const PADDLE_WEBHOOK_SECRET = Deno.env.get("PADDLE_WEBHOOK_SECRET");
 
 // Paddle Price ID -> gói OneTools tương ứng. Xem bảng đầy đủ (kèm Product ID) ở
-// claude/PaddleRegistration_BankPayout_notes.md, mục "Sandbox catalog đã tạo".
-const PRICE_MAP: Record<string, { license_type: string; max_seats: number }> = {
+// claude/PaddleRegistration_BankPayout_notes.md và claude/Pricing_6m12m_notes.md.
+// LƯU Ý: cột `license_type` của bảng `licenses` có ràng buộc CHECK chỉ cho phép đúng 5 giá trị:
+// 'trial', 'dev_preview', 'pro', 'lifetime', 'business' — KHÔNG được tự đặt giá trị khác (vd:
+// "individual", "team") vì sẽ bị Postgres từ chối insert (lỗi licenses_license_type_check).
+// Gói Individual (Pro) 1 seat -> "pro". Gói Team/Studio nhiều seat -> "business".
+// months (2026-12-17): thời hạn License — 12 = +365 ngày như trước, 6 = +6 tháng lịch.
+const PRICE_MAP: Record<string, { license_type: string; max_seats: number; months: number }> = {
   // ----- Sandbox (Test mode) -----
-  "pri_01m3exa7pr17a917vy47bg1gv2": { license_type: "pro", max_seats: 1 }, // Individual (Pro) $39/năm
-  "pri_01m3espztc22znnhaq4wrh59nb": { license_type: "business", max_seats: 3 }, // Team / Studio $98/năm
-  // ----- Live (điền sau khi tạo lại catalog ở live) -----
-  // "pri_xxx_live_individual": { license_type: "individual", max_seats: 1 },
-  // "pri_xxx_live_team": { license_type: "team", max_seats: 3 },
+  "pri_01m3exa7pr17a917vy47bg1gv2": { license_type: "pro", max_seats: 1, months: 12 }, // Individual (Pro) $39/năm
+  "pri_01m3espztc22znnhaq4wrh59nb": { license_type: "business", max_seats: 3, months: 12 }, // Team / Studio $98/năm
+  // ----- Live -----
+  "pri_01m3g7kq9zpf1dc3m4743wn0ch": { license_type: "pro", max_seats: 1, months: 12 }, // Individual (Pro) $39/năm (live)
+  "pri_01m3g7ks0y4sxehggaz685kp4d": { license_type: "business", max_seats: 3, months: 12 }, // Team / Studio $98/năm (live)
+  "pri_01ma13n37w0fcwq6s4xrpjh6xj": { license_type: "pro", max_seats: 1, months: 6 }, // Individual (Pro) $24/6 tháng (live)
 };
 
-const LICENSE_DURATION_DAYS = 365; // Mua 1 lần / dùng 1 năm, không tự động gia hạn — đúng model OneTools.
+const LICENSE_DURATION_DAYS = 365; // Gói 12 tháng: mua 1 lần / dùng 1 năm, không tự động gia hạn.
+
+function computeExpiresAt(months: number): string {
+  if (months === 6) {
+    const d = new Date();
+    d.setUTCMonth(d.getUTCMonth() + 6);
+    return d.toISOString();
+  }
+  return new Date(Date.now() + LICENSE_DURATION_DAYS * 24 * 60 * 60 * 1000).toISOString();
+}
 
 function timingSafeEqual(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
@@ -140,7 +155,7 @@ serve(async (req) => {
     return new Response(JSON.stringify({ received: true, already_processed: true }), { status: 200 });
   }
 
-  const { license_type, max_seats } = PRICE_MAP[priceId];
+  const { license_type, max_seats, months } = PRICE_MAP[priceId];
 
   // Lấy email thật của tài khoản để lưu kèm License (cột `email` trong bảng `licenses`) — không bắt
   // buộc phải khớp email lúc thanh toán, chỉ để hiển thị/tra cứu cho dễ.
@@ -158,7 +173,7 @@ serve(async (req) => {
     return new Response(JSON.stringify({ error: "generate_license_key thất bại" }), { status: 500 });
   }
 
-  const expiresAt = new Date(Date.now() + LICENSE_DURATION_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  const expiresAt = computeExpiresAt(months);
 
   const { error: insertErr } = await supabase.from("licenses").insert({
     license_key: licenseKey,
@@ -177,6 +192,6 @@ serve(async (req) => {
     return new Response(JSON.stringify({ error: "Không tạo được License" }), { status: 500 });
   }
 
-  console.log(`[paddle-webhook] Đã cấp License ${licenseKey} (${license_type}) cho user ${userId}, txn ${txnId}`);
+  console.log(`[paddle-webhook] Đã cấp License ${licenseKey} (${license_type}, ${months} tháng) cho user ${userId}, txn ${txnId}`);
   return new Response(JSON.stringify({ received: true, license_key: licenseKey }), { status: 200 });
-});
+});

@@ -67,6 +67,7 @@ const EMPTY_PLAN = {
   price: "",
   price_6m: "",
   price_usd: "",
+  price_usd_6m: "",
   period_vi: "",
   period_en: "",
   seats_vi: "",
@@ -459,6 +460,7 @@ function PlanForm({ form, setForm, onSave, onCancel, saving, saveError }) {
       <div className="form-row"><label>Giá VNĐ 12 tháng (để "Liên hệ" nếu không niêm yết giá) — trang chủ tự quy ra giá/tháng</label><input value={form.price} onChange={set("price")} /></div>
       <div className="form-row"><label>Giá VNĐ 6 tháng (để trống = không bán gói 6 tháng, vd Team)</label><input value={form.price_6m || ""} onChange={set("price_6m")} placeholder="vd: 480.000" /></div>
       <div className="form-row"><label>Giá USD (hiển thị khi web ở chế độ Tiếng Anh, vd 39 — không cần gõ dấu $)</label><input value={form.price_usd} onChange={set("price_usd")} placeholder="vd: 39" /></div>
+      <div className="form-row"><label>Giá USD 6 tháng (chỉ hiện khi gói có Paddle Price 6 tháng — cột paddle_price_id_6m, gán bằng SQL)</label><input value={form.price_usd_6m || ""} onChange={set("price_usd_6m")} placeholder="vd: 24" /></div>
       <div className="form-row"><label>Chu kỳ (VI) — chỉ dùng cho gói không có giá, vd Trial "/ 15 ngày"; gói có giá tự hiện "/ tháng"</label><input value={form.period_vi} onChange={set("period_vi")} /></div>
       <div className="form-row"><label>Chu kỳ (EN, vd "/ year")</label><input value={form.period_en} onChange={set("period_en")} /></div>
       <div className="form-row"><label>Số máy trạm (VI)</label><input value={form.seats_vi} onChange={set("seats_vi")} /></div>

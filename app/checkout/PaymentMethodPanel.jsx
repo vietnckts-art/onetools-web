@@ -28,6 +28,7 @@ const STR = {
     payError: "Không mở được form thanh toán. Vui lòng thử lại hoặc liên hệ hỗ trợ.",
     noPaddlePrice: "Gói này chưa hỗ trợ thanh toán quốc tế qua Paddle. Vui lòng liên hệ hỗ trợ.",
     paddleNo6m: "Gói 6 tháng hiện chỉ thanh toán trong nước qua PayOS. Thanh toán quốc tế áp dụng cho gói 12 tháng.",
+    payosNo6m: "Gói 6 tháng hiện chưa hỗ trợ thanh toán trong nước. Vui lòng chọn gói 12 tháng.",
     termLabel: (m) => `/ ${m} tháng`,
     agreePrefix: "Tôi đồng ý với ",
     agreeTerms: "Điều khoản sử dụng",
@@ -67,6 +68,7 @@ const STR = {
     payError: "Couldn't open the payment form. Please try again or contact support.",
     noPaddlePrice: "This plan doesn't support Paddle payment yet. Please contact support.",
     paddleNo6m: "The 6-month plan is currently available via PayOS (Vietnam) only. International payment applies to the 12-month plan.",
+    payosNo6m: "The 6-month plan isn't available for domestic payment yet. Please choose the 12-month plan.",
     termLabel: (m) => `/ ${m} months`,
     agreePrefix: "I agree to OneTools' ",
     agreeTerms: "Terms & Conditions",
@@ -91,8 +93,8 @@ const STR = {
   },
 };
 
-// term (2026-12-17): 6 hoặc 12 tháng. Gói 6 tháng lấy giá VNĐ từ plan.price_6m và chỉ thanh toán qua
-// PayOS (Paddle chưa có Price 6 tháng); 12 tháng giữ nguyên như cũ.
+// term (2026-12-17): 6 hoặc 12 tháng. Gói 6 tháng: PayOS lấy giá VNĐ từ plan.price_6m, Paddle dùng
+// plan.paddle_price_id_6m / plan.price_usd_6m. Kênh nào thiếu dữ liệu 6 tháng thì cột đó báo chưa hỗ trợ.
 export default function PaymentMethodPanel({ plan, lang, country, loginHref, signupHref, term = 12 }) {
   const s = STR[lang] || STR.vi;
   const [user, setUser] = useState(null);
@@ -144,18 +146,24 @@ export default function PaymentMethodPanel({ plan, lang, country, loginHref, sig
   // Giá Paddle quy đổi theo khu vực (đã gồm thuế) - giống hệt giá trên thẻ gói ở trang chủ và tổng tiền
   // trong popup Paddle (2026-11-16). Lỗi/không có thì cột Paddle dùng giá USD tĩnh như cũ.
   const [paddlePreview, setPaddlePreview] = useState(null);
+  const has6mPayos = Number.isFinite(parseInt(String(plan?.price_6m || "").replace(/[^\d]/g, ""), 10));
+  const has6mPaddle = Boolean(plan?.paddle_price_id_6m);
+  const termMonths = term === 6 && (has6mPayos || has6mPaddle) ? 6 : 12;
+  // Price Paddle của thời hạn đang chọn (null = kênh Paddle không bán thời hạn này).
+  const activePaddlePriceId = termMonths === 6 ? plan?.paddle_price_id_6m || null : plan?.paddle_price_id || null;
   useEffect(() => {
-    if (!plan?.paddle_price_id) return;
+    setPaddlePreview(null);
+    if (!activePaddlePriceId) return;
     let cancelled = false;
     getPaddle()
       .then((paddle) =>
         paddle.PricePreview({
-          items: [{ priceId: plan.paddle_price_id, quantity: 1 }],
+          items: [{ priceId: activePaddlePriceId, quantity: 1 }],
           ...(country ? { address: { countryCode: country } } : {}),
         })
       )
       .then((result) => {
-        if (!cancelled) setPaddlePreview(mapPricePreview(result)[plan.paddle_price_id] || null);
+        if (!cancelled) setPaddlePreview(mapPricePreview(result)[activePaddlePriceId] || null);
       })
       .catch((err) => {
         console.error("[Paddle] Không lấy được giá theo khu vực (PricePreview):", err.message);
@@ -163,18 +171,17 @@ export default function PaymentMethodPanel({ plan, lang, country, loginHref, sig
     return () => {
       cancelled = true;
     };
-  }, [plan?.paddle_price_id, country]);
+  }, [activePaddlePriceId, country]);
 
   const parseVnd = (text) => {
     const digits = (text || "").replace(/[^\d]/g, "");
     return digits ? parseInt(digits, 10) : NaN;
   };
   const formatVnd = (n) => n.toLocaleString("vi-VN");
-  const is6m = term === 6 && Number.isFinite(parseVnd(plan.price_6m));
-  const termMonths = is6m ? 6 : 12;
-  const vndPrice = is6m ? plan.price_6m : plan.price;
+  const vndPrice = termMonths === 6 ? (has6mPayos ? plan.price_6m : null) : plan.price;
   const vndOriginalNum = parseVnd(vndPrice);
-  const usdOriginalNum = parseFloat(plan.price_usd);
+  const usdText = termMonths === 6 ? plan.price_usd_6m : plan.price_usd;
+  const usdOriginalNum = parseFloat(usdText);
   // Mã khuyến mãi cá nhân (nếu đã áp) THAY THẾ hoàn toàn % khuyến mại tự động — không cộng dồn.
   const activeDiscountPercent = appliedPromoCode
     ? appliedPromoCode.discount_percent
@@ -196,7 +203,7 @@ export default function PaymentMethodPanel({ plan, lang, country, loginHref, sig
       ? Math.round(usdOriginalNum * (1 - paddleDiscountPercent / 100) * 100) / 100
       : null;
   // Chuỗi giá hiển thị cột Paddle: ưu tiên giá quy đổi theo khu vực, không có thì "$<price_usd>".
-  const paddleBaseText = paddlePreview?.text || (plan.price_usd ? `$${plan.price_usd}` : null);
+  const paddleBaseText = paddlePreview?.text || (usdText ? `$${usdText}` : null);
   const paddleDiscountedText =
     paddleDiscountPercent == null
       ? null
@@ -267,7 +274,7 @@ export default function PaymentMethodPanel({ plan, lang, country, loginHref, sig
     try {
       const paddle = await getPaddle();
       paddle.Checkout.open({
-        items: [{ priceId: plan.paddle_price_id, quantity: 1 }],
+        items: [{ priceId: activePaddlePriceId, quantity: 1 }],
         customer: { email: user.email },
         customData: { supabase_user_id: user.id },
         // Tự áp mã giảm giá Paddle của đợt khuyến mại đang chạy (nếu có) — khách không phải nhập.
@@ -333,6 +340,10 @@ export default function PaymentMethodPanel({ plan, lang, country, loginHref, sig
             <div className="pm-card-head">{s.domesticTab}</div>
             <p className="pm-sub">{s.domesticNote}</p>
 
+            {termMonths === 6 && !has6mPayos ? (
+              <p className="pm-sub pm-italic">{s.payosNo6m}</p>
+            ) : (
+            <>
             <div className="pm-price mono">
               {!vndPrice ? (
                 "—"
@@ -370,14 +381,16 @@ export default function PaymentMethodPanel({ plan, lang, country, loginHref, sig
                 {payosError && <p className="pm-error">{payosError}</p>}
               </>
             )}
+            </>
+            )}
           </div>
 
           <div className="pm-card">
             <div className="pm-card-head">{s.intlTab}</div>
             <p className="pm-sub">{s.intlNote}</p>
-            {is6m ? (
+            {termMonths === 6 && !has6mPaddle ? (
               <p className="pm-sub pm-italic">{s.paddleNo6m}</p>
-            ) : plan.paddle_price_id ? (
+            ) : activePaddlePriceId ? (
               <>
                 <div className="pm-price mono">
                   {!paddleBaseText ? (
@@ -390,6 +403,7 @@ export default function PaymentMethodPanel({ plan, lang, country, loginHref, sig
                   ) : (
                     paddleBaseText
                   )}
+                  {paddleBaseText && <span className="pm-price-term">{s.termLabel(termMonths)}</span>}
                 </div>
 
                 <label className="pm-agree">

@@ -122,6 +122,12 @@ const DICT = {
       contactLabel: "Contact",
       contactBtn: "Contact sales",
       subscribeBtn: "Subscribe",
+      term6: "6 months",
+      term12: "12 months",
+      perMonth: "/ month",
+      perSeatMonth: "/ seat / month",
+      billedOnce: (total, months) => `Billed once ${total} for ${months} months`,
+      saveBadge: (pct) => `Save ${pct}%`,
     },
     footer: {
       rights: "© 2026 ONE",
@@ -387,7 +393,7 @@ function OneToolsLandingInner({ videos, plans, release, country }) {
   // qua và vẫn hiện giá tĩnh (USD/VNĐ) đã có sẵn từ Supabase — không chặn trang.
   useEffect(() => {
     const priceIds = Array.from(
-      new Set((plans || []).map((p) => p.paddle_price_id).filter(Boolean))
+      new Set((plans || []).flatMap((p) => [p.paddle_price_id, p.paddle_price_id_6m]).filter(Boolean))
     );
     if (priceIds.length === 0) return;
 
@@ -510,6 +516,35 @@ function OneToolsLandingInner({ videos, plans, release, country }) {
         };
       }
     }
+    // ----- Tiếng Anh (Paddle): cùng kiểu hiển thị / tháng (2026-12-17). Ưu tiên giá Paddle quy đổi theo
+    // khu vực (đã gồm VAT, PricePreview) để khớp popup Paddle; chưa có thì dùng giá USD tĩnh. Nút 6 tháng chỉ
+    // hiện khi gói có paddle_price_id_6m + price_usd_6m. Giảm giá chỉ tính khi đợt khuyến mại có mã Paddle.
+    if (lang === "en" && !isContact) {
+      const usd12 = parseFloat(p.price_usd);
+      const usd6 = parseFloat(p.price_usd_6m);
+      const has6m = Boolean(p.paddle_price_id_6m) && Number.isFinite(usd6) && usd6 > 0;
+      if (Number.isFinite(usd12) && usd12 > 0) {
+        const term = has6m && termByPlan[p.id] === 6 ? 6 : 12;
+        const seatCount = parseInt(String(p.seats_en || p.seats_vi || "").replace(/[^\d]/g, ""), 10) || 1;
+        const divisor = term * (seatCount > 1 ? seatCount : 1);
+        const pct = paddlePromo ? paddlePromo.discount_percent : null;
+        const factorNow = pct != null ? 1 - pct / 100 : 1;
+        const termPriceId = term === 6 ? p.paddle_price_id_6m : p.paddle_price_id;
+        const prev = termPriceId ? previewByPriceId[termPriceId] : null;
+        const usd = term === 6 ? usd6 : usd12;
+        const fmtUsd = (n) => `$${(Math.round(n * 100) / 100).toFixed(2)}`;
+        const fmtAmt = (factor) => (prev ? formatPaddleMinor(prev, factor) : null) || fmtUsd(usd * factor);
+        monthly = {
+          has6m,
+          term,
+          perSeat: seatCount > 1,
+          monthlyText: fmtAmt(1 / divisor),
+          monthlyNowText: pct != null ? fmtAmt(factorNow / divisor) : null,
+          billedText: t.pricing.billedOnce(fmtAmt(factorNow), term),
+          savePct: has6m ? Math.round((1 - usd12 / 12 / (usd6 / 6)) * 100) : null,
+        };
+      }
+    }
 
     return {
       id: p.id,
@@ -534,8 +569,12 @@ function OneToolsLandingInner({ videos, plans, release, country }) {
   // vì PaymentMethodPanel (dùng chung với /checkout) cần đúng field thô y hệt page.jsx server-side.
   const selectedPlan = selectedPlanId ? (plans || []).find((p) => p.id === selectedPlanId) : null;
   const selectedPlanName = selectedPlan ? (lang === "vi" ? selectedPlan.name_vi : selectedPlan.name_en) : "";
-  const selectedTerm =
-    selectedPlan && lang === "vi" && selectedPlan.price_6m && termByPlan[selectedPlan.id] === 6 ? 6 : 12;
+  const selectedHas6m = selectedPlan
+    ? lang === "vi"
+      ? Boolean(selectedPlan.price_6m)
+      : Boolean(selectedPlan.paddle_price_id_6m)
+    : false;
+  const selectedTerm = selectedPlan && selectedHas6m && termByPlan[selectedPlan.id] === 6 ? 6 : 12;
   const selectedPlanSelfUrl = selectedPlan
     ? `/checkout?id=${selectedPlan.id}${selectedTerm === 6 ? "&term=6" : ""}`
     : "";
@@ -1572,7 +1611,7 @@ function OneToolsLandingInner({ videos, plans, release, country }) {
                   <div className="plan-seats mono">{plan.seats}</div>
                   {plan.monthly && (
                     // Gói chỉ bán 12 tháng (Team) vẫn hiện 1 nút "12 tháng" cho đồng bộ với thẻ Cá nhân.
-                    <div className="plan-term" role="group" aria-label="Thời hạn gói">
+                    <div className="plan-term" role="group" aria-label={lang === "vi" ? "Thời hạn gói" : "Plan term"}>
                       {(plan.monthly.has6m ? [6, 12] : [12]).map((m) => (
                         <button
                           key={m}
@@ -1668,7 +1707,7 @@ function OneToolsLandingInner({ videos, plans, release, country }) {
               <div className="payment-panel-head">
                 <h3>
                   {selectedPlanName}
-                  {lang === "vi" && selectedPlan.price_6m ? ` — ${selectedTerm} tháng` : ""}
+                  {selectedHas6m ? ` — ${lang === "vi" ? `${selectedTerm} tháng` : `${selectedTerm} months`}` : ""}
                 </h3>
                 <button
                   type="button"

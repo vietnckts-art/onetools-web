@@ -51,7 +51,7 @@ export default function CheckoutClient({ plan, country, term = 12 }) {
 
   const name = lang === "vi" ? plan.name_vi : plan.name_en;
   // Gói 6 tháng giữ ?term=6 trên URL để luồng đăng nhập/đăng ký quay lại đúng thời hạn đã chọn.
-  const termMonths = term === 6 && plan.price_6m ? 6 : 12;
+  const termMonths = term === 6 && (plan.price_6m || plan.paddle_price_id_6m) ? 6 : 12;
   const checkoutSelfUrl = `/checkout?id=${plan.id}${termMonths === 6 ? "&term=6" : ""}`;
   const loginHref = `/login?redirect=${encodeURIComponent(checkoutSelfUrl)}`;
   const signupHref = `/signup?redirect=${encodeURIComponent(checkoutSelfUrl)}`;
