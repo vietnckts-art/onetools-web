@@ -1205,9 +1205,10 @@ function OneToolsLandingInner({ videos, plans, release, country }) {
           text-decoration: line-through; margin-right: 10px;
         }
         .plan-price-new { color: var(--accent); }
-        /* Phần đầu thẻ (tên, số máy, nút 6/12, giá) cao bằng nhau ở cả 3 thẻ và căn giữa (2026-12-17). */
+        /* Phần đầu thẻ (tên, số máy, nút thời hạn, giá) cao bằng nhau ở cả 3 thẻ, căn giữa theo chiều ngang và
+           xếp từ trên xuống để tên / nút / giá 3 thẻ thẳng hàng (2026-12-17). */
         .plan-head {
-          display: flex; flex-direction: column; align-items: center; justify-content: center;
+          display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
           text-align: center; min-height: 190px;
         }
         .plan-head .plan-price { display: flex; align-items: baseline; justify-content: center; gap: 4px; flex-wrap: wrap; }
