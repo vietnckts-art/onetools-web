@@ -1627,6 +1627,14 @@ function OneToolsLandingInner({ videos, plans, release, country }) {
                       ))}
                     </div>
                   )}
+                  {!plan.monthly && !plan.isContact && plan.period && (
+                    // Gói không có giá theo tháng (Trial "/ 15 ngày") cũng hiện 1 nút thời hạn cho đồng nhất.
+                    <div className="plan-term" role="group" aria-label={lang === "vi" ? "Thời hạn gói" : "Plan term"}>
+                      <button type="button" className="active">
+                        {String(plan.period).replace(/^\s*\/\s*/, "")}
+                      </button>
+                    </div>
+                  )}
                   {plan.monthly ? (
                     <>
                       <div className="plan-price mono">
