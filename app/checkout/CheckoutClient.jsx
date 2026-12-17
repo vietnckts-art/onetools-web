@@ -26,7 +26,7 @@ const STR = {
 // với bản nhúng inline ở trang chủ (xem app/LandingClient.jsx) — tránh lặp code 2 nơi. Trang này vẫn
 // cần giữ lại (không xoá) vì luồng redirect-back sau đăng nhập/đăng ký (?redirect=/checkout?id=...)
 // dẫn khách quay lại đúng đây.
-export default function CheckoutClient({ plan, country }) {
+export default function CheckoutClient({ plan, country, term = 12 }) {
   const { lang, mounted } = useLang();
 
   if (!mounted) return null;
@@ -50,7 +50,9 @@ export default function CheckoutClient({ plan, country }) {
   }
 
   const name = lang === "vi" ? plan.name_vi : plan.name_en;
-  const checkoutSelfUrl = `/checkout?id=${plan.id}`;
+  // Gói 6 tháng giữ ?term=6 trên URL để luồng đăng nhập/đăng ký quay lại đúng thời hạn đã chọn.
+  const termMonths = term === 6 && plan.price_6m ? 6 : 12;
+  const checkoutSelfUrl = `/checkout?id=${plan.id}${termMonths === 6 ? "&term=6" : ""}`;
   const loginHref = `/login?redirect=${encodeURIComponent(checkoutSelfUrl)}`;
   const signupHref = `/signup?redirect=${encodeURIComponent(checkoutSelfUrl)}`;
 
@@ -63,9 +65,18 @@ export default function CheckoutClient({ plan, country }) {
         </Link>
 
         <h1 className="checkout-title">{s.title}</h1>
-        <div className="checkout-plan-name">{name}</div>
+        <div className="checkout-plan-name">
+          {name} — {lang === "vi" ? `${termMonths} tháng` : `${termMonths} months`}
+        </div>
 
-        <PaymentMethodPanel plan={plan} lang={lang} country={country} loginHref={loginHref} signupHref={signupHref} />
+        <PaymentMethodPanel
+          plan={plan}
+          lang={lang}
+          country={country}
+          loginHref={loginHref}
+          signupHref={signupHref}
+          term={termMonths}
+        />
       </div>
     </div>
   );

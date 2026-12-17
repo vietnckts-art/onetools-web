@@ -60,6 +60,13 @@ const DICT = {
       contactLabel: "Liên hệ",
       contactBtn: "Liên hệ tư vấn",
       subscribeBtn: "Đăng ký ngay",
+      term6: "6 tháng",
+      term12: "12 tháng",
+      perMonth: "/ tháng",
+      perSeatMonth: "/ máy / tháng",
+      billedOnce: (total, months) => `Thanh toán 1 lần ${total} cho ${months} tháng`,
+      only12: "Chỉ bán gói 12 tháng",
+      saveBadge: (pct) => `Tiết kiệm ${pct}%`,
     },
     footer: {
       rights: "© 2026 ONE",
@@ -323,6 +330,9 @@ function OneToolsLandingInner({ videos, plans, release, country }) {
   // Gói đang được chọn để hiện khối "Chọn phương thức thanh toán" ngay bên dưới bảng giá (yêu cầu
   // user 2026-10-08: bấm "Đăng ký ngay" không chuyển sang /checkout nữa, mà hiện inline tại chỗ).
   const [selectedPlanId, setSelectedPlanId] = useState(null);
+  // Thời hạn đang chọn trên từng thẻ gói (2026-12-17): { [planId]: 6 | 12 }, mặc định 12. Chỉ thẻ có
+  // giá 6 tháng (pricing_plans.price_6m) mới hiện nút chọn 6/12; chỉ áp dụng giao diện tiếng Việt.
+  const [termByPlan, setTermByPlan] = useState({});
   const paymentPanelRef = useRef(null);
   // Hiện/ẩn ghi chú cảnh báo Chrome khi bấm "Hướng dẫn tải xuống" (yêu cầu user 2026-10-09) — thay vì
   // dẫn tới 1 trang hướng dẫn riêng (chưa có), bấm vào chỉ bật/tắt 1 ô chú thích ngay tại chỗ.
@@ -467,8 +477,43 @@ function OneToolsLandingInner({ videos, plans, release, country }) {
       }
     }
 
+    // ----- Giá theo tháng (tiếng Việt, 2026-12-17) -----
+    // Thẻ giá hiện số tiền / tháng (Team: / máy / tháng), kèm dòng "Thanh toán 1 lần ... cho N tháng" để
+    // minh bạch tổng tiền. Gói có price_6m hiện nút chọn 6 / 12 tháng. Gói không có giá (Trial "0",
+    // "Liên hệ") giữ hiển thị cũ. Tiếng Anh (Paddle, USD/năm) giữ nguyên như trước.
+    let monthly = null;
+    if (lang === "vi" && !isContact) {
+      const toVnd = (txt) => {
+        const d = String(txt || "").replace(/[^\d]/g, "");
+        return d ? parseInt(d, 10) : NaN;
+      };
+      const price12 = toVnd(p.price);
+      const price6 = toVnd(p.price_6m);
+      const has6m = Number.isFinite(price6) && price6 > 0;
+      if (Number.isFinite(price12) && price12 > 0) {
+        const term = has6m && termByPlan[p.id] === 6 ? 6 : 12;
+        const seatCount = parseInt(String(p.seats_vi || "").replace(/[^\d]/g, ""), 10) || 1;
+        const divisor = term * (seatCount > 1 ? seatCount : 1);
+        const total = term === 6 ? price6 : price12;
+        const pct = promo ? promo.discount_percent : null;
+        const totalNow = pct != null ? Math.round(total * (1 - pct / 100)) : total;
+        const fmt = (n) => `₫${n.toLocaleString("vi-VN")}`;
+        monthly = {
+          has6m,
+          term,
+          perSeat: seatCount > 1,
+          monthlyText: fmt(Math.round(total / divisor)),
+          monthlyNowText: pct != null ? fmt(Math.round(totalNow / divisor)) : null,
+          billedText: t.pricing.billedOnce(fmt(totalNow), term),
+          // % tiết kiệm của gói 12 tháng so với 6 tháng, tính theo giá / tháng (780k vs 480k → 19%).
+          savePct: has6m ? Math.round((1 - price12 / 12 / (price6 / 6)) * 100) : null,
+        };
+      }
+    }
+
     return {
       id: p.id,
+      monthly,
       name: lang === "vi" ? p.name_vi : p.name_en,
       price: isContact ? t.pricing.contactLabel : price,
       currency,
@@ -489,7 +534,11 @@ function OneToolsLandingInner({ videos, plans, release, country }) {
   // vì PaymentMethodPanel (dùng chung với /checkout) cần đúng field thô y hệt page.jsx server-side.
   const selectedPlan = selectedPlanId ? (plans || []).find((p) => p.id === selectedPlanId) : null;
   const selectedPlanName = selectedPlan ? (lang === "vi" ? selectedPlan.name_vi : selectedPlan.name_en) : "";
-  const selectedPlanSelfUrl = selectedPlan ? `/checkout?id=${selectedPlan.id}` : "";
+  const selectedTerm =
+    selectedPlan && lang === "vi" && selectedPlan.price_6m && termByPlan[selectedPlan.id] === 6 ? 6 : 12;
+  const selectedPlanSelfUrl = selectedPlan
+    ? `/checkout?id=${selectedPlan.id}${selectedTerm === 6 ? "&term=6" : ""}`
+    : "";
   const selectedPlanLoginHref = selectedPlan ? `/login?redirect=${encodeURIComponent(selectedPlanSelfUrl)}` : "";
   const selectedPlanSignupHref = selectedPlan ? `/signup?redirect=${encodeURIComponent(selectedPlanSelfUrl)}` : "";
 
@@ -1117,6 +1166,24 @@ function OneToolsLandingInner({ videos, plans, release, country }) {
           text-decoration: line-through; margin-right: 10px;
         }
         .plan-price-new { color: var(--accent); }
+        /* Phần đầu thẻ (tên, số máy, nút 6/12, giá) cao bằng nhau ở cả 3 thẻ và căn giữa (2026-12-17). */
+        .plan-head {
+          display: flex; flex-direction: column; align-items: center; justify-content: center;
+          text-align: center; min-height: 190px;
+        }
+        .plan-head .plan-price { display: flex; align-items: baseline; justify-content: center; gap: 4px; flex-wrap: wrap; }
+        .plan-term { display: inline-flex; border: 1px solid var(--line); margin-bottom: 14px; }
+        .plan-term button {
+          background: transparent; color: var(--text-dim); border: 0; padding: 7px 14px;
+          font-size: 13px; font-family: 'Inter', -apple-system, sans-serif; cursor: pointer;
+          display: inline-flex; align-items: center; gap: 6px;
+        }
+        .plan-term button + button { border-left: 1px solid var(--line); }
+        .plan-term button.active { background: var(--accent); color: #292929; font-weight: 600; }
+        .plan-term-save { font-size: 11px; font-weight: 700; color: var(--accent); }
+        .plan-term button.active .plan-term-save { color: #292929; }
+        .plan-billed { font-size: 12.5px; color: var(--text-dim); margin: 2px 0 6px; line-height: 1.5; }
+        .plan-billed-save { color: var(--accent); }
         .plan-features { list-style: none; padding: 0; margin: 24px 0 28px; flex: 1; }
         .plan-features li {
           font-size: 13.5px;
@@ -1230,6 +1297,7 @@ function OneToolsLandingInner({ videos, plans, release, country }) {
           .stats { grid-template-columns: repeat(2, 1fr); }
           .stat:nth-child(2) { border-right: none; }
           .video-grid, .pricing-grid { grid-template-columns: 1fr; }
+          .plan-head { min-height: 0; }
           .section-head { flex-direction: column; align-items: flex-start; }
           .section-desc { text-align: left; }
           .download-main { flex-wrap: wrap; }
@@ -1499,8 +1567,51 @@ function OneToolsLandingInner({ videos, plans, release, country }) {
             {planItems.length > 0 ? (
               planItems.map((plan) => (
                 <div key={plan.name} className={`plan ${plan.highlight ? "highlight" : ""}`}>
+                  <div className="plan-head">
                   <div className="plan-name">{plan.name}</div>
                   <div className="plan-seats mono">{plan.seats}</div>
+                  {plan.monthly && (
+                    // Gói chỉ bán 12 tháng (Team) vẫn hiện 1 nút "12 tháng" cho đồng bộ với thẻ Cá nhân.
+                    <div className="plan-term" role="group" aria-label="Thời hạn gói">
+                      {(plan.monthly.has6m ? [6, 12] : [12]).map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          className={plan.monthly.term === m ? "active" : ""}
+                          onClick={() => plan.monthly.has6m && setTermByPlan((cur) => ({ ...cur, [plan.id]: m }))}
+                        >
+                          {m === 6 ? t.pricing.term6 : t.pricing.term12}
+                          {m === 12 && plan.monthly.savePct > 0 && (
+                            <span className="plan-term-save">-{plan.monthly.savePct}%</span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {plan.monthly ? (
+                    <>
+                      <div className="plan-price mono">
+                        {plan.monthly.monthlyNowText ? (
+                          <>
+                            <span className="plan-price-old">{plan.monthly.monthlyText}</span>
+                            <span className="plan-price-new">{plan.monthly.monthlyNowText}</span>
+                          </>
+                        ) : (
+                          plan.monthly.monthlyText
+                        )}
+                        <span className="period">
+                          {" "}
+                          {plan.monthly.perSeat ? t.pricing.perSeatMonth : t.pricing.perMonth}
+                        </span>
+                      </div>
+                      <div className="plan-billed">
+                        {plan.monthly.billedText}
+                        {plan.monthly.has6m && plan.monthly.term === 12 && plan.monthly.savePct > 0 && (
+                          <span className="plan-billed-save"> · {t.pricing.saveBadge(plan.monthly.savePct)}</span>
+                        )}
+                      </div>
+                    </>
+                  ) : (
                   <div className="plan-price mono">
                     {plan.isContact ? (
                       plan.price
@@ -1513,6 +1624,8 @@ function OneToolsLandingInner({ videos, plans, release, country }) {
                       (lang === "en" && plan.localizedPrice) || `${plan.currency}${plan.price}`
                     )}
                     {plan.period && <span className="period"> {plan.period}</span>}
+                  </div>
+                  )}
                   </div>
                   <ul className="plan-features">
                     {plan.features.map((f) => (
@@ -1553,7 +1666,10 @@ function OneToolsLandingInner({ videos, plans, release, country }) {
           {selectedPlan && (
             <div className="payment-panel" ref={paymentPanelRef}>
               <div className="payment-panel-head">
-                <h3>{selectedPlanName}</h3>
+                <h3>
+                  {selectedPlanName}
+                  {lang === "vi" && selectedPlan.price_6m ? ` — ${selectedTerm} tháng` : ""}
+                </h3>
                 <button
                   type="button"
                   className="payment-panel-close"
@@ -1569,6 +1685,7 @@ function OneToolsLandingInner({ videos, plans, release, country }) {
                 country={country}
                 loginHref={selectedPlanLoginHref}
                 signupHref={selectedPlanSignupHref}
+                term={selectedTerm}
               />
             </div>
           )}

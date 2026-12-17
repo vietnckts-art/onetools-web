@@ -65,6 +65,7 @@ const EMPTY_PLAN = {
   name_vi: "",
   name_en: "",
   price: "",
+  price_6m: "",
   price_usd: "",
   period_vi: "",
   period_en: "",
@@ -424,7 +425,7 @@ function PricingManager() {
       <table className="admin-table">
         <thead>
           <tr>
-            <th>Tên (VI)</th><th>Giá VNĐ</th><th>Giá USD</th><th>Nổi bật</th><th>Thứ tự</th><th>Đăng</th><th></th>
+            <th>Tên (VI)</th><th>Giá VNĐ 12T</th><th>Giá VNĐ 6T</th><th>Giá USD</th><th>Nổi bật</th><th>Thứ tự</th><th>Đăng</th><th></th>
           </tr>
         </thead>
         <tbody>
@@ -432,6 +433,7 @@ function PricingManager() {
             <tr key={r.id}>
               <td>{r.name_vi}</td>
               <td>{r.price}</td>
+              <td>{r.price_6m || "—"}</td>
               <td>{r.price_usd || "—"}</td>
               <td>{r.highlight ? "✓" : "—"}</td>
               <td>{r.sort_order}</td>
@@ -454,9 +456,10 @@ function PlanForm({ form, setForm, onSave, onCancel, saving, saveError }) {
     <div className="admin-form">
       <div className="form-row"><label>Tên gói (VI)</label><input value={form.name_vi} onChange={set("name_vi")} /></div>
       <div className="form-row"><label>Tên gói (EN)</label><input value={form.name_en} onChange={set("name_en")} /></div>
-      <div className="form-row"><label>Giá VNĐ (để "Liên hệ" nếu không niêm yết giá)</label><input value={form.price} onChange={set("price")} /></div>
+      <div className="form-row"><label>Giá VNĐ 12 tháng (để "Liên hệ" nếu không niêm yết giá) — trang chủ tự quy ra giá/tháng</label><input value={form.price} onChange={set("price")} /></div>
+      <div className="form-row"><label>Giá VNĐ 6 tháng (để trống = không bán gói 6 tháng, vd Team)</label><input value={form.price_6m || ""} onChange={set("price_6m")} placeholder="vd: 480.000" /></div>
       <div className="form-row"><label>Giá USD (hiển thị khi web ở chế độ Tiếng Anh, vd 39 — không cần gõ dấu $)</label><input value={form.price_usd} onChange={set("price_usd")} placeholder="vd: 39" /></div>
-      <div className="form-row"><label>Chu kỳ (VI, vd "/ năm")</label><input value={form.period_vi} onChange={set("period_vi")} /></div>
+      <div className="form-row"><label>Chu kỳ (VI) — chỉ dùng cho gói không có giá, vd Trial "/ 15 ngày"; gói có giá tự hiện "/ tháng"</label><input value={form.period_vi} onChange={set("period_vi")} /></div>
       <div className="form-row"><label>Chu kỳ (EN, vd "/ year")</label><input value={form.period_en} onChange={set("period_en")} /></div>
       <div className="form-row"><label>Số máy trạm (VI)</label><input value={form.seats_vi} onChange={set("seats_vi")} /></div>
       <div className="form-row"><label>Số máy trạm (EN)</label><input value={form.seats_en} onChange={set("seats_en")} /></div>

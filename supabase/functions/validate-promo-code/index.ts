@@ -61,10 +61,12 @@ serve(async (req) => {
 
   let planId: string | undefined;
   let rawCode: string | undefined;
+  let termMonths = 12; // 2026-12-17: 6 hoặc 12 tháng, để tính đúng giá gốc hiển thị
   try {
     const body = await req.json();
     planId = body?.planId;
     rawCode = body?.code;
+    termMonths = Number(body?.term) === 6 ? 6 : 12;
   } catch {
     return json({ valid: false, error: "Body không phải JSON hợp lệ" }, 400);
   }
@@ -76,7 +78,7 @@ serve(async (req) => {
 
   const { data: plan, error: planErr } = await adminClient
     .from("pricing_plans")
-    .select("id, price, price_usd, is_contact, is_published")
+    .select("id, price, price_6m, price_usd, is_contact, is_published")
     .eq("id", planId)
     .eq("is_published", true)
     .maybeSingle();
@@ -110,7 +112,7 @@ serve(async (req) => {
 
   const discountPercent = promoCode.discount_percent;
 
-  const originalAmountVnd = parseVndPrice(plan.price);
+  const originalAmountVnd = parseVndPrice(termMonths === 6 ? plan.price_6m : plan.price);
   const discountedAmountVnd = Number.isFinite(originalAmountVnd) && originalAmountVnd > 0
     ? Math.round(originalAmountVnd * (1 - discountPercent / 100))
     : null;

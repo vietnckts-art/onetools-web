@@ -86,10 +86,13 @@ serve(async (req) => {
   // tự sửa amount trước khi gọi API. -----
   let planId: string | undefined;
   let rawPromoCode: string | undefined;
+  // Thời hạn gói (2026-12-17): 6 hoặc 12 tháng. Không gửi / giá trị lạ → 12 tháng (giữ hành vi cũ).
+  let termMonths = 12;
   try {
     const body = await req.json();
     planId = body?.planId;
     rawPromoCode = body?.promoCode;
+    termMonths = Number(body?.term) === 6 ? 6 : 12;
   } catch {
     return json({ error: "Body không phải JSON hợp lệ" }, 400);
   }
@@ -98,7 +101,7 @@ serve(async (req) => {
   const adminClient = createClient(SUPABASE_URL!, SUPABASE_SERVICE_ROLE_KEY!);
   const { data: plan, error: planErr } = await adminClient
     .from("pricing_plans")
-    .select("id, price, is_contact, is_published")
+    .select("id, price, price_6m, is_contact, is_published")
     .eq("id", planId)
     .eq("is_published", true)
     .maybeSingle();
@@ -106,9 +109,13 @@ serve(async (req) => {
   if (planErr || !plan || plan.is_contact) {
     return json({ error: "Gói giá không hợp lệ hoặc chưa hỗ trợ thanh toán PayOS." }, 400);
   }
-  const originalAmount = parseVndPrice(plan.price);
+  // Gói 6 tháng lấy giá từ cột price_6m; gói nào để trống price_6m thì không bán 6 tháng (vd Team/Studio).
+  const originalAmount = parseVndPrice(termMonths === 6 ? plan.price_6m : plan.price);
   if (!originalAmount || originalAmount <= 0) {
-    return json({ error: "Gói này chưa có giá VNĐ hợp lệ." }, 400);
+    return json(
+      { error: termMonths === 6 ? "Gói này không có lựa chọn 6 tháng." : "Gói này chưa có giá VNĐ hợp lệ." },
+      400
+    );
   }
 
   // ----- 2b) Mã khuyến mãi cá nhân (nếu khách có nhập ở bước thanh toán) — ĐỌC LẠI Ở SERVER, không
@@ -227,6 +234,7 @@ serve(async (req) => {
     original_amount: originalAmount,
     promo_discount_percent: promoDiscountPercent,
     promo_code: appliedPromoCode,
+    term_months: termMonths,
     status: "pending",
     payment_link_id: paymentLinkId,
     checkout_url: checkoutUrl,

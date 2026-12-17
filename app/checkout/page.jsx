@@ -28,5 +28,7 @@ export default async function CheckoutPage({ searchParams }) {
   const plan = await getPlan(searchParams?.id);
   const country = headers().get("x-vercel-ip-country") || null;
 
-  return <CheckoutClient plan={plan} country={country} />;
+  const term = searchParams?.term === "6" ? 6 : 12;
+
+  return <CheckoutClient plan={plan} country={country} term={term} />;
 }

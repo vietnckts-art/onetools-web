@@ -35,7 +35,18 @@ const PLAN_MAP: Record<string, { license_type: string; max_seats: number }> = {
   "c806a733-571a-43b7-86ba-7373f213e2ac": { license_type: "business", max_seats: 3 }, // Team / Studio
 };
 
-const LICENSE_DURATION_DAYS = 365; // Mua 1 lần / dùng 1 năm, không tự động gia hạn — đúng model OneTools.
+const LICENSE_DURATION_DAYS = 365; // Gói 12 tháng: mua 1 lần / dùng 1 năm, không tự động gia hạn.
+
+// Hạn License theo thời hạn đơn (payos_orders.term_months, thêm 2026-12-17): 6 tháng = +6 tháng lịch,
+// 12 tháng (hoặc đơn cũ chưa có cột) = +365 ngày như trước.
+function computeExpiresAt(termMonths: number): string {
+  if (termMonths === 6) {
+    const d = new Date();
+    d.setUTCMonth(d.getUTCMonth() + 6);
+    return d.toISOString();
+  }
+  return new Date(Date.now() + LICENSE_DURATION_DAYS * 24 * 60 * 60 * 1000).toISOString();
+}
 
 function timingSafeEqual(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
@@ -152,7 +163,8 @@ serve(async (req) => {
     return new Response(JSON.stringify({ error: "generate_license_key thất bại" }), { status: 500 });
   }
 
-  const expiresAt = new Date(Date.now() + LICENSE_DURATION_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  const termMonths = order.term_months === 6 ? 6 : 12;
+  const expiresAt = computeExpiresAt(termMonths);
 
   const { error: insertErr } = await supabase.from("licenses").insert({
     license_key: licenseKey,
@@ -186,7 +198,7 @@ serve(async (req) => {
   }
 
   console.log(
-    `[payos-webhook] Đã cấp License ${licenseKey} (${planInfo.license_type}) cho user ${order.user_id}, order ${orderCode}`
+    `[payos-webhook] Đã cấp License ${licenseKey} (${planInfo.license_type}, ${termMonths} tháng) cho user ${order.user_id}, order ${orderCode}`
   );
   return new Response(JSON.stringify({ received: true, license_key: licenseKey }), { status: 200 });
 });

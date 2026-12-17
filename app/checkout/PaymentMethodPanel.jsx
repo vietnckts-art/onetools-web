@@ -27,6 +27,8 @@ const STR = {
     payLoadingPaddle: "Đang mở Paddle Checkout...",
     payError: "Không mở được form thanh toán. Vui lòng thử lại hoặc liên hệ hỗ trợ.",
     noPaddlePrice: "Gói này chưa hỗ trợ thanh toán quốc tế qua Paddle. Vui lòng liên hệ hỗ trợ.",
+    paddleNo6m: "Gói 6 tháng hiện chỉ thanh toán trong nước qua PayOS. Thanh toán quốc tế áp dụng cho gói 12 tháng.",
+    termLabel: (m) => `/ ${m} tháng`,
     agreePrefix: "Tôi đồng ý với ",
     agreeTerms: "Điều khoản sử dụng",
     agreeMid1: ", ",
@@ -64,6 +66,8 @@ const STR = {
     payLoadingPaddle: "Opening Paddle Checkout...",
     payError: "Couldn't open the payment form. Please try again or contact support.",
     noPaddlePrice: "This plan doesn't support Paddle payment yet. Please contact support.",
+    paddleNo6m: "The 6-month plan is currently available via PayOS (Vietnam) only. International payment applies to the 12-month plan.",
+    termLabel: (m) => `/ ${m} months`,
     agreePrefix: "I agree to OneTools' ",
     agreeTerms: "Terms & Conditions",
     agreeMid1: ", ",
@@ -87,7 +91,9 @@ const STR = {
   },
 };
 
-export default function PaymentMethodPanel({ plan, lang, country, loginHref, signupHref }) {
+// term (2026-12-17): 6 hoặc 12 tháng. Gói 6 tháng lấy giá VNĐ từ plan.price_6m và chỉ thanh toán qua
+// PayOS (Paddle chưa có Price 6 tháng); 12 tháng giữ nguyên như cũ.
+export default function PaymentMethodPanel({ plan, lang, country, loginHref, signupHref, term = 12 }) {
   const s = STR[lang] || STR.vi;
   const [user, setUser] = useState(null);
   const [sessionChecked, setSessionChecked] = useState(false);
@@ -164,7 +170,10 @@ export default function PaymentMethodPanel({ plan, lang, country, loginHref, sig
     return digits ? parseInt(digits, 10) : NaN;
   };
   const formatVnd = (n) => n.toLocaleString("vi-VN");
-  const vndOriginalNum = parseVnd(plan.price);
+  const is6m = term === 6 && Number.isFinite(parseVnd(plan.price_6m));
+  const termMonths = is6m ? 6 : 12;
+  const vndPrice = is6m ? plan.price_6m : plan.price;
+  const vndOriginalNum = parseVnd(vndPrice);
   const usdOriginalNum = parseFloat(plan.price_usd);
   // Mã khuyến mãi cá nhân (nếu đã áp) THAY THẾ hoàn toàn % khuyến mại tự động — không cộng dồn.
   const activeDiscountPercent = appliedPromoCode
@@ -205,7 +214,7 @@ export default function PaymentMethodPanel({ plan, lang, country, loginHref, sig
     const accessToken = sessionData.session?.access_token;
     const { ok, data } = await callEdgeFunction(
       "validate-promo-code",
-      { planId: plan.id, code: promoCodeInput.trim() },
+      { planId: plan.id, code: promoCodeInput.trim(), term: termMonths },
       accessToken
     );
     setPromoCodeLoading(false);
@@ -233,7 +242,7 @@ export default function PaymentMethodPanel({ plan, lang, country, loginHref, sig
     const accessToken = sessionData.session?.access_token;
     const { ok, data } = await callEdgeFunction(
       "payos-create-payment",
-      { planId: plan.id, promoCode: appliedPromoCode?.code || undefined },
+      { planId: plan.id, promoCode: appliedPromoCode?.code || undefined, term: termMonths },
       accessToken
     );
     if (ok && data?.checkoutUrl) {
@@ -276,7 +285,6 @@ export default function PaymentMethodPanel({ plan, lang, country, loginHref, sig
     }
   };
 
-  const vndPrice = plan.price;
 
   return (
     <div className="pm-root">
@@ -336,6 +344,7 @@ export default function PaymentMethodPanel({ plan, lang, country, loginHref, sig
               ) : (
                 `₫${vndPrice}`
               )}
+              {vndPrice && <span className="pm-price-term">{s.termLabel(termMonths)}</span>}
             </div>
 
             <label className="pm-agree">
@@ -366,7 +375,9 @@ export default function PaymentMethodPanel({ plan, lang, country, loginHref, sig
           <div className="pm-card">
             <div className="pm-card-head">{s.intlTab}</div>
             <p className="pm-sub">{s.intlNote}</p>
-            {plan.paddle_price_id ? (
+            {is6m ? (
+              <p className="pm-sub pm-italic">{s.paddleNo6m}</p>
+            ) : plan.paddle_price_id ? (
               <>
                 <div className="pm-price mono">
                   {!paddleBaseText ? (
@@ -441,6 +452,7 @@ const pmCss = `
     text-decoration: line-through;
   }
   .pm-price-new { color: var(--accent, #C2A47C); }
+  .pm-price-term { font-size: 15px; font-weight: 400; color: var(--text-dim, #B5AA9A); }
   .pm-btn {
     display: block; width: 100%; box-sizing: border-box; text-align: center; padding: 16px;
     background: transparent; color: var(--text, #FFFFFF); border: 1px solid var(--line, #454545);
