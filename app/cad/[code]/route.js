@@ -31,7 +31,7 @@ header img{width:44px;height:44px}h1{font-size:24px;margin:0}h2{font-size:17px;m
 
 export async function GET(_request, { params }) {
   const { code } = await params;
-  const { status, data } = /^[0-9a-f]{32}$/.test(code || "") ? await callCad("install-page", { code }) : { status: 404 };
+  const { status, data } = /^[A-Za-z0-9-]{3,40}$/.test(code || "") ? await callCad("install-page", { code }) : { status: 404 };
   if (status === 404) return new Response(page("Không tìm thấy trang", "<p>Không tìm thấy trang này. Hãy xin lại đường dẫn mới từ người quản trị.</p>"), { status: 404, headers: HEADERS });
   if (status !== 200) return new Response(page("OneTools CAD", "<p>Máy chủ đang bận. Vui lòng tải lại trang sau ít phút.</p>"), { status: 503, headers: HEADERS });
 

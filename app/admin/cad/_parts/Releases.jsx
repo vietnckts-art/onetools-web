@@ -45,9 +45,10 @@ function InstallLink() {
   useEffect(() => { load(); }, [load]);
   const link = config ? `${window.location.origin}/cad/${config.install_code}` : "";
 
-  const rotate = async () => {
-    if (!confirm("Đổi link? Link cũ hết tác dụng ngay. Máy đang tải bản cập nhật bằng link cũ phải bấm tải lại.")) return;
-    const { error } = await supabase.rpc("admin_rotate_install_link");
+  const change = async () => {
+    const code = prompt("Đuôi link mới (chữ không dấu, số, dấu gạch ngang). Link cũ hết tác dụng ngay.", config.install_code)?.trim();
+    if (!code || code === config.install_code) return;
+    const { error } = await supabase.rpc("admin_set_install_code", { p_code: code });
     setNote(error ? "Lỗi: " + error.message : "Đã đổi link.");
     load();
   };
@@ -61,7 +62,7 @@ function InstallLink() {
       <div className="link-row">
         <input readOnly value={link} aria-label="Link cài đặt" onFocus={(e) => e.target.select()} />
         <button className="btn-primary" disabled={!link} onClick={async () => { await navigator.clipboard.writeText(link); setNote("Đã sao chép."); }}>Sao chép link</button>
-        <button className="btn-ghost" disabled={!link} onClick={rotate}>Đổi link</button>
+        <button className="btn-ghost" disabled={!link} onClick={change}>Đổi đuôi link</button>
       </div>
       <p style={{ fontSize: 13, color: "#6B6558", margin: "10px 0 0" }}>{note || (config ? `Dùng từ ${day(config.install_code_changed_at)}` : "")}</p>
     </div>
