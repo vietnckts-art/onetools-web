@@ -20,14 +20,15 @@ const page = (title, body) => `<!DOCTYPE html>
 <meta name="robots" content="noindex, nofollow"><title>${title}</title><link rel="icon" href="/logo.png">
 <style>
 *{box-sizing:border-box}body{margin:0;background:#F4F2EE;color:#222;font:16px/1.55 -apple-system,"Segoe UI",sans-serif}
-main{max-width:640px;margin:0 auto;padding:48px 20px 64px}header{display:flex;align-items:center;gap:14px;margin-bottom:28px}
+main{max-width:760px;margin:0 auto;padding:48px 20px 64px}header{display:flex;align-items:center;gap:14px;margin-bottom:28px}
 header img{width:44px;height:44px}h1{font-size:24px;margin:0}h2{font-size:17px;margin:32px 0 8px}
 .card{background:#fff;border:1px solid #D9D5CC;border-radius:6px;padding:24px}
 .ver{font-size:20px;font-weight:700}.dim{color:#6B6558;font-size:14.5px}
 .btn{display:inline-block;margin-top:18px;background:#9A6A24;color:#fff;text-decoration:none;font-weight:600;padding:13px 24px;border-radius:4px}
-.btn:hover,.btn:focus-visible{background:#7F561B}.notes{white-space:pre-wrap;margin:0}ol{margin:0;padding-left:22px}li{margin:6px 0}
+.btn:hover,.btn:focus-visible{background:#7F561B}.notes{white-space:pre-wrap;margin:0}ol{margin:0;padding-left:22px}li{margin:6px 0}li b{white-space:nowrap}
+.home{margin:36px 0 0;text-align:center}.home a{display:inline-block;border:1px solid #BDB6A8;border-radius:4px;padding:10px 20px;color:#222;text-decoration:none;font-weight:600;font-size:15px}.home a:hover,.home a:focus-visible{background:#fff;border-color:#9A6A24}
 .hash{font:12.5px/1.5 Consolas,monospace;color:#6B6558;word-break:break-all;margin:6px 0 0}
-</style></head><body><main><header><img src="/logo.png" alt=""><h1>OneTools CAD</h1></header>${body}</main></body></html>`;
+</style></head><body><main><header><img src="/logo.png" alt=""><h1>OneTools CAD</h1></header>${body}<p class="home"><a href="https://www.onetools-bim.com/">Về trang chủ</a></p></main></body></html>`;
 
 export async function GET(_request, { params }) {
   const { code } = await params;
