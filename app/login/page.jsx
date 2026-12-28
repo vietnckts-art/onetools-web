@@ -77,7 +77,12 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    setRedirectTo(new URLSearchParams(window.location.search).get("redirect") || "");
+    const back = new URLSearchParams(window.location.search).get("redirect") || "";
+    setRedirectTo(back);
+    // Đến từ lời mời gói Team: điền sẵn email được mời (trang /team-invite lưu lại, không đưa email lên URL).
+    if (back.startsWith("/team-invite")) {
+      try { setEmail(sessionStorage.getItem("onetools-invite-email") || ""); } catch {}
+    }
   }, []);
 
   if (!mounted) return null;

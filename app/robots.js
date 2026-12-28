@@ -9,6 +9,7 @@ export default function robots() {
         disallow: [
           "/admin",
           "/account",
+          "/team-invite",
           "/checkout",
           "/api/",
           "/download/",

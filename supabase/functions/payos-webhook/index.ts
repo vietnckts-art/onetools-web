@@ -30,9 +30,11 @@ const SUPABASE_URL = Deno.env.get("SUPABASE_URL");
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 const PAYOS_CHECKSUM_KEY = Deno.env.get("PAYOS_CHECKSUM_KEY");
 
-const PLAN_MAP: Record<string, { license_type: string; max_seats: number }> = {
-  "9bdd1a07-7127-4e7b-a1d2-f24d746b6e21": { license_type: "pro", max_seats: 1 }, // Individual (Pro)
-  "c806a733-571a-43b7-86ba-7373f213e2ac": { license_type: "business", max_seats: 3 }, // Team / Studio
+// SỬA (2026-12-28): max_seats = số máy MỖI NGƯỜI; people > 1 = gói Team, cấp mỗi người 1 suất (1 dòng licenses) qua hàm
+// SQL create_team_licenses (sql/schema_team_seats.sql).
+const PLAN_MAP: Record<string, { license_type: string; max_seats: number; people: number }> = {
+  "9bdd1a07-7127-4e7b-a1d2-f24d746b6e21": { license_type: "pro", max_seats: 2, people: 1 }, // Individual (Pro)
+  "c806a733-571a-43b7-86ba-7373f213e2ac": { license_type: "business", max_seats: 2, people: 3 }, // Team / Studio
 };
 
 const LICENSE_DURATION_DAYS = 365; // Gói 12 tháng: mua 1 lần / dùng 1 năm, không tự động gia hạn.
@@ -80,6 +82,20 @@ async function buildDataSignature(data: Record<string, unknown>, checksumKey: st
     return `${k}=${v === null || v === undefined ? "" : v}`;
   });
   return hmacHex(checksumKey, parts.join("&"));
+}
+
+// Gia hạn Team chỉ cập nhật hạn (không insert license mới) nên trigger email không chạy -> tự gọi send-license-email.
+// Lỗi gửi email không ảnh hưởng việc gia hạn.
+async function emailIfRenewed(supabase: any, column: string, value: unknown) {
+  try {
+    const { data: o } = await supabase.from("team_orders").select("team_id, renewed").eq(column, value).maybeSingle();
+    if (!o?.renewed) return;
+    const { data: slot } = await supabase
+      .from("licenses").select("id").eq("team_id", o.team_id).eq("team_slot", 1).maybeSingle();
+    if (slot) await supabase.functions.invoke("send-license-email", { body: { license_id: slot.id, renewed: true } });
+  } catch (e) {
+    console.error("Không gửi được email gia hạn Team:", String(e));
+  }
 }
 
 serve(async (req) => {
@@ -155,38 +171,58 @@ serve(async (req) => {
   }
   const email = userRes?.user?.email || null;
 
-  // Sinh license_key theo đúng RPC đang dùng ở luồng sign-up/paddle-webhook — giữ cùng 1 định dạng key
-  // cho toàn hệ thống.
-  const { data: licenseKey, error: keyErr } = await supabase.rpc("generate_license_key");
-  if (keyErr || !licenseKey) {
-    console.error("[payos-webhook] RPC generate_license_key lỗi:", keyErr?.message);
-    return new Response(JSON.stringify({ error: "generate_license_key thất bại" }), { status: 500 });
-  }
-
   const termMonths = order.term_months === 6 ? 6 : 12;
   const expiresAt = computeExpiresAt(termMonths);
+  let licenseKey: string;
 
-  const { error: insertErr } = await supabase.from("licenses").insert({
-    license_key: licenseKey,
-    email,
-    status: "active",
-    license_type: planInfo.license_type,
-    max_seats: planInfo.max_seats,
-    expires_at: expiresAt,
-    owner_user_id: order.user_id,
-    payos_order_code: orderCode,
-    owner_name: "PAY", // License tự động cấp qua thanh toán — giống quy ước của luồng Paddle.
-  });
+  if (planInfo.people > 1) {
+    // Gói Team: tạo cả nhóm trong 1 transaction; gửi lại cùng đơn thì hàm trả về key cũ, không cấp thêm.
+    const { data: teamKey, error: teamErr } = await supabase.rpc("create_team_licenses", {
+      p_user_id: order.user_id,
+      p_email: email,
+      p_expires_at: expiresAt,
+      p_payos_order_code: orderCode,
+      p_people: planInfo.people,
+    });
+    if (teamErr || !teamKey) {
+      console.error("[payos-webhook] RPC create_team_licenses lỗi:", teamErr?.message);
+      return new Response(JSON.stringify({ error: "Không tạo được gói Team" }), { status: 500 });
+    }
+    licenseKey = teamKey;
+  } else {
+    // Sinh license_key theo đúng RPC đang dùng ở luồng sign-up/paddle-webhook — giữ cùng 1 định dạng key
+    // cho toàn hệ thống.
+    const { data: newKey, error: keyErr } = await supabase.rpc("generate_license_key");
+    if (keyErr || !newKey) {
+      console.error("[payos-webhook] RPC generate_license_key lỗi:", keyErr?.message);
+      return new Response(JSON.stringify({ error: "generate_license_key thất bại" }), { status: 500 });
+    }
+    licenseKey = newKey;
 
-  if (insertErr) {
-    console.error("[payos-webhook] Insert vào bảng licenses lỗi:", insertErr.message);
-    return new Response(JSON.stringify({ error: "Không tạo được License" }), { status: 500 });
+    const { error: insertErr } = await supabase.from("licenses").insert({
+      license_key: licenseKey,
+      email,
+      status: "active",
+      license_type: planInfo.license_type,
+      max_seats: planInfo.max_seats,
+      expires_at: expiresAt,
+      owner_user_id: order.user_id,
+      payos_order_code: orderCode,
+      owner_name: "PAY", // License tự động cấp qua thanh toán — giống quy ước của luồng Paddle.
+    });
+
+    if (insertErr) {
+      console.error("[payos-webhook] Insert vào bảng licenses lỗi:", insertErr.message);
+      return new Response(JSON.stringify({ error: "Không tạo được License" }), { status: 500 });
+    }
   }
 
   await supabase
     .from("payos_orders")
     .update({ status: "paid", paid_at: new Date().toISOString(), license_key: licenseKey })
     .eq("order_code", orderCode);
+
+  if (planInfo.people > 1) await emailIfRenewed(supabase, "payos_order_code", orderCode);
 
   // Đơn có áp Mã khuyến mãi cá nhân (khác banner khuyến mại tự động) → tăng used_count sau khi xác
   // nhận thanh toán thành công thật sự (không tăng lúc khách chỉ mới nhập/validate ở bước checkout).

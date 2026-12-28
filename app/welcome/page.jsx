@@ -7,6 +7,7 @@ const STR = {
   vi: {
     title: "Cảm ơn bạn!",
     sub: "Thanh toán đã được ghi nhận. Chúng tôi đang xử lý và sẽ cấp License cho tài khoản của bạn trong ít phút.",
+    team: "Mua gói Team? Vào trang Tài khoản và nhập email đồng nghiệp để mời họ. Mỗi người dùng tài khoản riêng, tối đa 2 máy.",
     subSandbox: "(Đây là giao dịch thử ở môi trường Sandbox — chưa phải thanh toán thật.)",
     goAccount: "Xem tài khoản & License",
     goHome: "Về trang chủ",
@@ -14,6 +15,7 @@ const STR = {
   en: {
     title: "Thank you!",
     sub: "Your payment has been received. We're processing it and your license will appear on your account shortly.",
+    team: "Bought the Team plan? Go to your account page and enter your colleagues' emails to invite them. Each person uses their own account on up to 2 computers.",
     subSandbox: "(This was a test transaction in the Sandbox environment — no real payment was made.)",
     goAccount: "View account & license",
     goHome: "Back to homepage",
@@ -60,6 +62,7 @@ export default function WelcomePage() {
       <div className="welcome-card">
         <h1 className="welcome-title">{s.title}</h1>
         <p className="welcome-sub">{s.sub}</p>
+        <p className="welcome-sub">{s.team}</p>
         {isSandbox && <p className="welcome-sandbox-note">{s.subSandbox}</p>}
         <div className="welcome-actions">
           <Link href="/account" className="welcome-btn primary">{s.goAccount}</Link>

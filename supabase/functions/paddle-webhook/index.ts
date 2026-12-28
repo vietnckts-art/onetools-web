@@ -34,16 +34,18 @@ const PADDLE_WEBHOOK_SECRET = Deno.env.get("PADDLE_WEBHOOK_SECRET");
 // LƯU Ý: cột `license_type` của bảng `licenses` có ràng buộc CHECK chỉ cho phép đúng 5 giá trị:
 // 'trial', 'dev_preview', 'pro', 'lifetime', 'business' — KHÔNG được tự đặt giá trị khác (vd:
 // "individual", "team") vì sẽ bị Postgres từ chối insert (lỗi licenses_license_type_check).
-// Gói Individual (Pro) 1 seat -> "pro". Gói Team/Studio nhiều seat -> "business".
+// Gói Individual (Pro) -> "pro". Gói Team/Studio -> "business".
+// SỬA (2026-12-28): max_seats = số máy MỖI NGƯỜI; people > 1 = gói Team, cấp mỗi người 1 suất (1 dòng licenses) qua hàm
+// SQL create_team_licenses (sql/schema_team_seats.sql).
 // months (2026-12-17): thời hạn License — 12 = +365 ngày như trước, 6 = +6 tháng lịch.
-const PRICE_MAP: Record<string, { license_type: string; max_seats: number; months: number }> = {
+const PRICE_MAP: Record<string, { license_type: string; max_seats: number; people: number; months: number }> = {
   // ----- Sandbox (Test mode) -----
-  "pri_01m3exa7pr17a917vy47bg1gv2": { license_type: "pro", max_seats: 1, months: 12 }, // Individual (Pro) $39/năm
-  "pri_01m3espztc22znnhaq4wrh59nb": { license_type: "business", max_seats: 3, months: 12 }, // Team / Studio $98/năm
+  "pri_01m3exa7pr17a917vy47bg1gv2": { license_type: "pro", max_seats: 2, people: 1, months: 12 }, // Individual (Pro) $39/năm
+  "pri_01m3espztc22znnhaq4wrh59nb": { license_type: "business", max_seats: 2, people: 3, months: 12 }, // Team / Studio $98/năm
   // ----- Live -----
-  "pri_01m3g7kq9zpf1dc3m4743wn0ch": { license_type: "pro", max_seats: 1, months: 12 }, // Individual (Pro) $39/năm (live)
-  "pri_01m3g7ks0y4sxehggaz685kp4d": { license_type: "business", max_seats: 3, months: 12 }, // Team / Studio $98/năm (live)
-  "pri_01ma13n37w0fcwq6s4xrpjh6xj": { license_type: "pro", max_seats: 1, months: 6 }, // Individual (Pro) $24/6 tháng (live)
+  "pri_01m3g7kq9zpf1dc3m4743wn0ch": { license_type: "pro", max_seats: 2, people: 1, months: 12 }, // Individual (Pro) $39/năm (live)
+  "pri_01m3g7ks0y4sxehggaz685kp4d": { license_type: "business", max_seats: 2, people: 3, months: 12 }, // Team / Studio $98/năm (live)
+  "pri_01ma13n37w0fcwq6s4xrpjh6xj": { license_type: "pro", max_seats: 2, people: 1, months: 6 }, // Individual (Pro) $24/6 tháng (live)
 };
 
 const LICENSE_DURATION_DAYS = 365; // Gói 12 tháng: mua 1 lần / dùng 1 năm, không tự động gia hạn.
@@ -77,6 +79,20 @@ async function hmacHex(secret: string, message: string): Promise<string> {
   return Array.from(new Uint8Array(sig))
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("");
+}
+
+// Gia hạn Team chỉ cập nhật hạn (không insert license mới) nên trigger email không chạy -> tự gọi send-license-email.
+// Lỗi gửi email không ảnh hưởng việc gia hạn.
+async function emailIfRenewed(supabase: any, column: string, value: unknown) {
+  try {
+    const { data: o } = await supabase.from("team_orders").select("team_id, renewed").eq(column, value).maybeSingle();
+    if (!o?.renewed) return;
+    const { data: slot } = await supabase
+      .from("licenses").select("id").eq("team_id", o.team_id).eq("team_slot", 1).maybeSingle();
+    if (slot) await supabase.functions.invoke("send-license-email", { body: { license_id: slot.id, renewed: true } });
+  } catch (e) {
+    console.error("Không gửi được email gia hạn Team:", String(e));
+  }
 }
 
 serve(async (req) => {
@@ -146,16 +162,22 @@ serve(async (req) => {
   }
 
   // ----- 3) Chống xử lý trùng — Paddle có thể gửi lại cùng 1 event nhiều lần (retry mạng, v.v.). -----
-  const { data: existing } = await supabase
+  const { data: existingLicense } = await supabase
     .from("licenses")
     .select("id")
     .eq("paddle_transaction_id", txnId)
     .maybeSingle();
+  const { data: existingTeamOrder } = await supabase // đơn gia hạn Team chỉ có ở đây
+    .from("team_orders")
+    .select("id")
+    .eq("paddle_transaction_id", txnId)
+    .maybeSingle();
+  const existing = existingLicense || existingTeamOrder;
   if (existing) {
     return new Response(JSON.stringify({ received: true, already_processed: true }), { status: 200 });
   }
 
-  const { license_type, max_seats, months } = PRICE_MAP[priceId];
+  const { license_type, max_seats, people, months } = PRICE_MAP[priceId];
 
   // Lấy email thật của tài khoản để lưu kèm License (cột `email` trong bảng `licenses`) — không bắt
   // buộc phải khớp email lúc thanh toán, chỉ để hiển thị/tra cứu cho dễ.
@@ -164,6 +186,24 @@ serve(async (req) => {
     console.error("[paddle-webhook] Không tìm thấy user_id từ custom_data:", userId, userErr.message);
   }
   const email = userRes?.user?.email || txn.customer?.email || null;
+
+  // Gói Team: tạo cả nhóm trong 1 transaction; gửi lại cùng giao dịch thì hàm trả về key cũ, không cấp thêm.
+  if (people > 1) {
+    const { data: teamKey, error: teamErr } = await supabase.rpc("create_team_licenses", {
+      p_user_id: userId,
+      p_email: email,
+      p_expires_at: computeExpiresAt(months),
+      p_paddle_transaction_id: txnId,
+      p_people: people,
+    });
+    if (teamErr || !teamKey) {
+      console.error("[paddle-webhook] RPC create_team_licenses lỗi:", teamErr?.message);
+      return new Response(JSON.stringify({ error: "Không tạo được gói Team" }), { status: 500 });
+    }
+    await emailIfRenewed(supabase, "paddle_transaction_id", txnId);
+    console.log(`[paddle-webhook] Đã cấp gói Team ${teamKey} (${people} người) cho user ${userId}, txn ${txnId}`);
+    return new Response(JSON.stringify({ received: true, license_key: teamKey }), { status: 200 });
+  }
 
   // Sinh license_key theo đúng hàm đang dùng ở luồng sign-up (RPC `generate_license_key`) — giữ cùng 1
   // định dạng key cho toàn hệ thống thay vì tự bịa cách sinh key riêng ở đây.
@@ -194,4 +234,4 @@ serve(async (req) => {
 
   console.log(`[paddle-webhook] Đã cấp License ${licenseKey} (${license_type}, ${months} tháng) cho user ${userId}, txn ${txnId}`);
   return new Response(JSON.stringify({ received: true, license_key: licenseKey }), { status: 200 });
-});
+});

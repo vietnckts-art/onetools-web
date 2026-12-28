@@ -6,6 +6,7 @@ import Link from "next/link";
 import { supabase } from "../../lib/supabaseClient";
 import { callEdgeFunction } from "../../lib/callEdgeFunction";
 import { useLang } from "../../lib/useLang";
+import TeamPanel from "./TeamPanel";
 
 const STR = {
   vi: {
@@ -79,6 +80,7 @@ const TYPE_LABEL = {
 const CLAIM_ERROR_CODE_EN = {
   LICENSE_KEY_NOT_FOUND: "This License Key doesn't exist.",
   LICENSE_KEY_TAKEN: "This License Key already belongs to another account.",
+  TEAM_SEAT_KEY: "This key belongs to a Team plan. Ask the plan's buyer to invite your email at onetools-bim.com/account.",
 };
 
 function translateServerMessage(data, lang) {
@@ -397,6 +399,8 @@ export default function AccountPage() {
                 <p className="acc-empty">{s.noLicense}</p>
               )}
             </div>
+
+            <TeamPanel lang={lang} userEmail={user?.email} hasTeamSeat={Boolean(current?.team_id)} onChanged={loadData} />
 
             <div className="acc-card">
               <p className="acc-card-title">

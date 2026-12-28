@@ -11,7 +11,7 @@ export const metadata = {
 // link tới đây) — bổ sung: cấp phép theo tài khoản/số máy, dùng thử 15 ngày, xác minh trực tuyến, kênh phân phối
 // Autodesk App Store, nhãn hiệu Autodesk.
 const TITLE = { vi: "Điều khoản sử dụng", en: "Terms & Conditions" };
-const LAST_UPDATED = { vi: "Cập nhật lần cuối: Tháng 11/2026", en: "Last updated: November 2026" };
+const LAST_UPDATED = { vi: "Cập nhật lần cuối: Tháng 12/2026", en: "Last updated: December 2026" };
 const CONTACT_HEADING = { vi: "15. Liên hệ", en: "15. Contact" };
 
 const SECTIONS = {
@@ -32,9 +32,9 @@ const SECTIONS = {
       heading: "3. Giấy phép sử dụng",
       list: [
         "OneTools được cấp phép sử dụng, không bán đứt. Chúng tôi cấp cho bạn quyền sử dụng không độc quyền, không chuyển nhượng trong thời hạn và phạm vi của License.",
-        "License gắn với tài khoản OneTools (email + mật khẩu) của bạn. Mỗi License cho phép dùng trên một số máy tính (seat) nhất định tuỳ gói đã mua; khi đủ số máy, việc chuyển sang máy mới cần xác nhận bằng mã gửi về email tài khoản và máy cũ nhất sẽ bị gỡ.",
+        "License gắn với tài khoản OneTools (email + mật khẩu) của bạn. Gói Cá nhân (Pro) dành cho 1 người, dùng trên tối đa 2 máy tính của người đó. Gói Team dành cho 3 người, mỗi người dùng tài khoản riêng trên tối đa 2 máy tính; người mua gói quản lý thành viên tại trang Tài khoản và có thể đổi người, khi đó người cũ mất quyền sử dụng. Khi đủ số máy, việc chuyển sang máy mới cần xác nhận bằng mã gửi về email tài khoản và máy cũ nhất sẽ bị gỡ.",
         "Thời hạn License là 12 tháng kể từ ngày kích hoạt, mua 1 lần, không tự động gia hạn.",
-        "Bạn không được sao chép, cho thuê, bán lại, hoặc chia sẻ tài khoản/License cho người khác hay cho số máy vượt quá phạm vi được cấp phép.",
+        "Bạn không được sao chép, cho thuê, bán lại, hoặc chia sẻ tài khoản/License cho người khác (mỗi tài khoản chỉ dành cho 1 người) hay cho số máy vượt quá phạm vi được cấp phép.",
       ],
     },
     {
@@ -127,9 +127,9 @@ const SECTIONS = {
       heading: "3. License Grant",
       list: [
         "OneTools is licensed, not sold. We grant you a non-exclusive, non-transferable right to use it within the term and scope of your license.",
-        "Your license is tied to your OneTools account (email + password). Each license may be used on a set number of computers (seats) depending on the plan purchased; once all seats are in use, moving to a new computer requires confirmation via a code sent to the account email, and the oldest computer is removed.",
+        "Your license is tied to your OneTools account (email + password). The Individual (Pro) plan covers 1 person on up to 2 of their own computers. The Team plan covers 3 people, each with their own account on up to 2 computers; the buyer manages members on the Account page and may replace a member, who then loses access. Once the computer limit is reached, moving to a new computer requires confirmation via a code sent to the account email, and the oldest computer is removed.",
         "The license term is 12 months from the activation date, one-time purchase, non-auto-renewing.",
-        "You may not copy, rent, resell, or share your account/license with other people or on more computers than permitted.",
+        "You may not copy, rent, resell, or share your account/license with other people (each account is for one person only) or on more computers than permitted.",
       ],
     },
     {

@@ -63,7 +63,7 @@ const DICT = {
       term6: "6 tháng",
       term12: "12 tháng",
       perMonth: "/ tháng",
-      perSeatMonth: "/ máy / tháng",
+      perSeatMonth: "/ người / tháng",
       billedOnce: (total, months) => `Thanh toán 1 lần ${total} cho ${months} tháng`,
       only12: "Chỉ bán gói 12 tháng",
       saveBadge: (pct) => `Tiết kiệm ${pct}%`,
@@ -125,7 +125,7 @@ const DICT = {
       term6: "6 months",
       term12: "12 months",
       perMonth: "/ month",
-      perSeatMonth: "/ seat / month",
+      perSeatMonth: "/ user / month",
       billedOnce: (total, months) => `Billed once ${total} for ${months} months`,
       saveBadge: (pct) => `Save ${pct}%`,
     },
@@ -141,6 +141,15 @@ const DICT = {
 
 // Tự động lấy đúng YouTube Video ID dù người nhập dán cả link đầy đủ hay chỉ ID —
 // tránh lỗi "Đã xảy ra lỗi" khi nhúng video do URL bị ghép sai định dạng.
+// Số NGƯỜI của gói, để quy giá ra / người / tháng (2026-12-28). Chỉ gói Team mới chia theo người; gói khác luôn = 1
+// (chữ "1 người · 2 máy" hay "2 máy" của Pro không được làm giá bị chia đôi).
+function planPeopleCount(p) {
+  if (!/team|studio/i.test(`${p.name_en || ""} ${p.name_vi || ""}`)) return 1;
+  const txt = `${p.seats_vi || ""} ${p.seats_en || ""}`;
+  const m = txt.match(/(\d+)\s*(?:người|people|users?|members?)/i) || txt.match(/(\d+)/);
+  return m ? parseInt(m[1], 10) || 1 : 1;
+}
+
 function extractYoutubeId(input) {
   if (!input) return "";
   const raw = input.trim();
@@ -484,7 +493,7 @@ function OneToolsLandingInner({ videos, plans, release, country }) {
     }
 
     // ----- Giá theo tháng (tiếng Việt, 2026-12-17) -----
-    // Thẻ giá hiện số tiền / tháng (Team: / máy / tháng), kèm dòng "Thanh toán 1 lần ... cho N tháng" để
+    // Thẻ giá hiện số tiền / tháng (Team: / người / tháng), kèm dòng "Thanh toán 1 lần ... cho N tháng" để
     // minh bạch tổng tiền. Gói có price_6m hiện nút chọn 6 / 12 tháng. Gói không có giá (Trial "0",
     // "Liên hệ") giữ hiển thị cũ. Tiếng Anh (Paddle, USD/năm) giữ nguyên như trước.
     let monthly = null;
@@ -498,7 +507,7 @@ function OneToolsLandingInner({ videos, plans, release, country }) {
       const has6m = Number.isFinite(price6) && price6 > 0;
       if (Number.isFinite(price12) && price12 > 0) {
         const term = has6m && termByPlan[p.id] === 6 ? 6 : 12;
-        const seatCount = parseInt(String(p.seats_vi || "").replace(/[^\d]/g, ""), 10) || 1;
+        const seatCount = planPeopleCount(p);
         const divisor = term * (seatCount > 1 ? seatCount : 1);
         const total = term === 6 ? price6 : price12;
         const pct = promo ? promo.discount_percent : null;
@@ -525,7 +534,7 @@ function OneToolsLandingInner({ videos, plans, release, country }) {
       const has6m = Boolean(p.paddle_price_id_6m) && Number.isFinite(usd6) && usd6 > 0;
       if (Number.isFinite(usd12) && usd12 > 0) {
         const term = has6m && termByPlan[p.id] === 6 ? 6 : 12;
-        const seatCount = parseInt(String(p.seats_en || p.seats_vi || "").replace(/[^\d]/g, ""), 10) || 1;
+        const seatCount = planPeopleCount(p);
         const divisor = term * (seatCount > 1 ? seatCount : 1);
         const pct = paddlePromo ? paddlePromo.discount_percent : null;
         const factorNow = pct != null ? 1 - pct / 100 : 1;

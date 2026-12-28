@@ -9,7 +9,25 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
 };
 
+// MỚI (2026-12-11): DANH SÁCH TOOL FREE do server quyết định - add-in (từ bản có bản Free) nhận trường "free_tools" ở MỌI
+// response, lưu cache %APPDATA%\OneTools\free_tools.json và dùng thay danh sách trong code. Khoá = tên class command
+// (public, Obfuscar giữ tên) hoặc Id tool MEP Hub. Muốn mở/khoá tool cho bản Free -> sửa mảng này + deploy CẢ activate-seat
+// LẪN confirm-seat-otp. Tool mới thêm vào bản Free ở code add-in cũng PHẢI thêm vào đây, nếu không sẽ bị khoá.
+// 2026-12-28: 1.4.3 đã phát hành -> đã xoá "MultiDimWallCommand" khỏi mảng này (Multi-Dim Wall là tool Pro).
+const FREE_TOOLS = [
+  "MultiDimGridCommand", "MultiDimLevelCommand",
+  "SmartTextConvertTextCommand", "SmartTextImageToTextCommand", "SmartTextTranslatorCommand",
+  "AddViewToSheetCommand", "RenameSheetsCommand",
+  "Highlight2DCommand", "HighlightRvtLinkCommand", "HighlightWorksetsCommand",
+  "JoinCommand", "UnjoinCommand", "SwitchJoinCommand",
+  "RenameGridsCommand", "RenameEditLevelCommand", "GridLevel2D3DCommand", "GridLevelBubbleCommand",
+  "Quick3DSelectionAreaCommand", "Quick3DByLevelCommand", "Quick3DEntireModelCommand", "Quick3DSelectionBoxCommand",
+  "SmartExportDwgPdfExportCommand", "SmartExportImageExportCommand", "SmartExportExcelExportCommand",
+  "MepHubCommand", "MEP_View3D", "MEP_Bypass", "MEP_ElevationOffset",
+];
+
 function jsonResponse(body: object, statusCode = 200) {
+  if (body && typeof body === "object" && "status" in body) body = { ...body, free_tools: FREE_TOOLS };
   return new Response(JSON.stringify(body), {
     status: statusCode,
     headers: { "Content-Type": "application/json", ...corsHeaders },
@@ -106,14 +124,51 @@ async function checkForceUpdate(channel: "web" | "store", currentVersion: unknow
       .maybeSingle();
     if (!policy?.min_version || !currentVersion) return null;
     if (compareVer(currentVersion, policy.min_version) >= 0) return null;
+    // SỬA (2026-12-10, FU1): gửi KÈM thông tin bản mới nhất (link tải, ghi chú...) để add-in từ bản 1.4.3 mở thẳng
+    // cửa sổ cập nhật thay vì chỉ báo "đã khoá". Add-in cũ bỏ qua các trường thêm này (không ảnh hưởng).
+    const latest = await getLatestRelease(channel);
+    const isStore = channel === "store";
     return {
       status: "force_update",
       message: policy.message_vi || policy.message_en || null,
+      message_en: policy.message_en || null,
       min_version: policy.min_version,
       update_channel: channel,
+      latest_version: latest?.version ?? null,
+      download_url: isStore ? null : latest?.download_url ?? null,
+      file_name: isStore ? null : latest?.file_name ?? null,
+      sha256: isStore ? null : latest?.sha256 ?? null,
+      release_notes_vi: latest?.release_notes_vi ?? null,
+      release_notes_en: latest?.release_notes_en ?? null,
+      revit_versions: latest?.revit_versions ?? null,
+      update_available: !!latest && compareVer(latest.version, currentVersion) > 0,
     };
   } catch {
     return null;
+  }
+}
+
+// MỚI (2026-12-10, FU2): BẢN FREE CŨNG ĐƯỢC BÁO CẬP NHẬT - gắn thông tin bản mới nhất vào response "expired" (license hết hạn /
+// Trial bị chặn theo máy) để add-in (từ bản 1.4.3) mở cửa sổ cập nhật thường cho người dùng Free. Add-in cũ bỏ qua các trường này.
+async function withLatestRelease(body: Record<string, unknown>, channel: "web" | "store", currentVersion: unknown) {
+  try {
+    const latest = await getLatestRelease(channel);
+    if (!latest) return body;
+    const isStore = channel === "store";
+    return {
+      ...body,
+      latest_version: latest.version ?? null,
+      download_url: isStore ? null : latest.download_url ?? null,
+      file_name: isStore ? null : latest.file_name ?? null,
+      sha256: isStore ? null : latest.sha256 ?? null,
+      release_notes_vi: latest.release_notes_vi ?? null,
+      release_notes_en: latest.release_notes_en ?? null,
+      revit_versions: latest.revit_versions ?? null,
+      update_available: !!currentVersion && compareVer(latest.version, currentVersion) > 0,
+      update_channel: channel,
+    };
+  } catch {
+    return body;
   }
 }
 
@@ -141,6 +196,81 @@ async function buildLicenseResponse(license: any, channel: "web" | "store", curr
   };
 }
 
+// ===================================================================================================
+// MỚI (2026-12-06): GIỚI HẠN TRIAL THEO MÁY - mỗi máy (hwid) chỉ 1 TÀI KHOẢN được dùng thử.
+//  - Bảng trial_devices (hwid -> user_id đầu tiên dùng Trial trên máy) + hàm SQL claim_trial_device
+//    (chạy file trial_devices.sql trước khi deploy).
+//  - Máy đã dùng Trial bằng tài khoản KHÁC -> gỡ ghế Trial của máy này (nếu có, để issue-license-token
+//    không cấp token nữa) và trả status "expired" + reason "trial_used_on_device". Add-in các bản cũ đã
+//    hiểu "expired" -> tự chuyển sang bản Free, không cần build lại.
+//  - Lỗi gọi RPC (chưa chạy SQL, DB trục trặc) -> KHÔNG chặn ai (fail-open).
+//  - Chỉ áp dụng cho license Trial; license trả phí không bị ảnh hưởng.
+// ===================================================================================================
+function isTrialLicense(license: any): boolean {
+  return license?.status === "trial" || license?.license_type === "trial";
+}
+
+async function checkTrialDevice(license: any, hwid: string, userId: string) {
+  if (!isTrialLicense(license)) return null;
+
+  const { data: allowed, error } = await supabase.rpc("claim_trial_device", {
+    p_hwid: hwid,
+    p_user_id: userId,
+  });
+  if (error) {
+    console.error("claim_trial_device lỗi - bỏ qua kiểm tra Trial theo máy:", error.message);
+    return null;
+  }
+  if (allowed !== false) return null;
+
+  await supabase.from("license_seats").delete().eq("license_id", license.id).eq("device_hwid", hwid);
+
+  return {
+    status: "expired",
+    reason: "trial_used_on_device",
+    license_type: license.license_type ?? "trial",
+    message:
+      "Máy tính này đã được dùng thử OneTools bằng một tài khoản khác. Vui lòng nâng cấp Pro để dùng đầy đủ các công cụ.",
+    message_en:
+      "This computer has already used the OneTools free trial with another account. Please upgrade to Pro to use all tools.",
+  };
+}
+
+// ===================================================================================================
+// MỚI (2026-12-28): câu báo "đủ máy" theo gói. Add-in hiện NGUYÊN VĂN trường `message` (chưa đọc message_en ở màn hình
+// này) nên message ghép cả VI + EN. Người mua Team còn suất trống -> hướng dẫn mời đồng nghiệp thay vì dùng chung tài khoản.
+// ===================================================================================================
+async function buildSeatFullResponse(license: any, userId: string) {
+  const max = license.max_seats;
+  let vi =
+    `Tài khoản này đã dùng đủ ${max} máy. Nếu đồng ý chuyển sang máy này, máy lâu không dùng nhất sẽ ngừng hoạt động.`;
+  let en =
+    `This account is already in use on ${max} computers. If you agree to move to this one, the least recently used computer will be signed out.`;
+
+  if (license.team_id) {
+    const { data: team } = await supabase
+      .from("teams").select("buyer_user_id").eq("id", license.team_id).maybeSingle();
+    if (team?.buyer_user_id === userId) {
+      const { count: free } = await supabase
+        .from("licenses")
+        .select("id", { count: "exact", head: true })
+        .eq("team_id", license.team_id)
+        .is("owner_user_id", null);
+      if ((free ?? 0) > 0) {
+        vi =
+          `Tài khoản này đã dùng đủ ${max} máy. Gói Team của bạn còn ${free} suất chưa có người dùng. ` +
+          `Nếu đây là máy của đồng nghiệp, hãy vào onetools-bim.com/account, nhập email của họ để họ đăng nhập bằng tài khoản riêng. ` +
+          `Nếu là máy của bạn, bấm đồng ý để chuyển sang máy này, máy lâu không dùng nhất sẽ ngừng hoạt động.`;
+        en =
+          `This account is already in use on ${max} computers. Your Team plan still has ${free} unused member seat(s). ` +
+          `If this is a colleague's computer, go to onetools-bim.com/account and enter their email so they can sign in with their own account. ` +
+          `If it is yours, agree to move here and the least recently used computer will be signed out.`;
+      }
+    }
+  }
+  return { status: "seat_full", message: `${vi}\n\n${en}`, message_en: en };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
     return new Response("ok", { headers: corsHeaders });
@@ -162,6 +292,11 @@ Deno.serve(async (req) => {
     if (!hwid) {
       return jsonResponse({ status: "error", message: "Thiếu hwid" }, 400);
     }
+
+    // SỬA (2026-12-10, FU1): khoá buộc cập nhật kiểm tra NGAY ĐẦU (trước đây nằm sau bước chọn license -> tài khoản
+    // license hết hạn / bản Free nhận "expired" trước nên KHÔNG bao giờ bị ép cập nhật).
+    const forced = await checkForceUpdate(channel, current_version);
+    if (forced) return jsonResponse(forced);
 
     // ----- Tất cả License thuộc tài khoản này (mới nhất trước) -----
     const { data: licenses } = await supabase
@@ -185,7 +320,7 @@ Deno.serve(async (req) => {
       (l) => (l.status === "active" || l.status === "trial") && new Date(l.expires_at) > now,
     );
     if (valid.length === 0) {
-      return jsonResponse({ status: "expired", message: "License của tài khoản đã hết hạn." });
+      return jsonResponse(await withLatestRelease({ status: "expired", message: "License của tài khoản đã hết hạn." }, channel, current_version));
     }
 
     // SỬA (2026-10-26): lấy TOÀN BỘ seat của các license hợp lệ trong 1 query - vừa đếm số ghế đã dùng,
@@ -222,12 +357,12 @@ Deno.serve(async (req) => {
     if (!license) license = actives[0] ?? trials[0] ?? null;
 
     if (!license) {
-      return jsonResponse({ status: "expired", message: "License của tài khoản đã hết hạn." });
+      return jsonResponse(await withLatestRelease({ status: "expired", message: "License của tài khoản đã hết hạn." }, channel, current_version));
     }
 
-    // MỚI (2026-11-23): khoá buộc cập nhật theo kênh (app_channel_policy.min_version).
-    const forced = await checkForceUpdate(channel, current_version);
-    if (forced) return jsonResponse(forced);
+    // MỚI (2026-12-06): mỗi máy chỉ 1 tài khoản được dùng Trial. Kiểm tra TRƯỚC khi gán ghế / gửi OTP.
+    const trialBlocked = await checkTrialDevice(license, hwid, userData.user.id);
+    if (trialBlocked) return jsonResponse(await withLatestRelease(trialBlocked, channel, current_version));
 
     // ----- Gán "seat" cho máy hiện tại (nếu chưa có) - từ chối nếu đã dùng hết số máy cho phép -----
     const { data: existingSeat } = await supabase
@@ -260,11 +395,7 @@ Deno.serve(async (req) => {
       if ((count ?? 0) >= license.max_seats) {
         // Hết ghế - 2 bước: (1) chưa confirm -> chỉ báo seat_full; (2) confirm_transfer=true -> gửi OTP.
         if (!confirm_transfer) {
-          return jsonResponse({
-            status: "seat_full",
-            message:
-              "License đã được kích hoạt trên máy khác. Bạn cần thu hồi lại License để dùng cho máy này.",
-          });
+          return jsonResponse(await buildSeatFullResponse(license, userData.user.id));
         }
 
         // SỬA (2026-10-21): OTP gửi về EMAIL TÀI KHOẢN ĐANG ĐĂNG NHẬP (danh tính đã xác thực), KHÔNG dùng
