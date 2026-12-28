@@ -680,22 +680,32 @@ function OneToolsLandingInner({ videos, plans, release, country }) {
           align-items: center;
           gap: 10px;
         }
-        .nav-user-email {
-          font-size: 12px;
+        /* Nút vào trang Tài khoản: biểu tượng người + chữ "Tài khoản của tôi", email ở dòng dưới (2026-12-28). */
+        .nav-account {
+          display: inline-flex;
+          align-items: center;
+          gap: 10px;
+          padding: 6px 14px 6px 10px;
+          border: 1px solid var(--accent);
+          color: var(--accent);
+          text-decoration: none;
+          white-space: nowrap;
+          transition: all 0.15s;
+        }
+        .nav-account svg { flex-shrink: 0; }
+        .nav-account-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+        .nav-account-label { font-size: 13px; font-weight: 500; }
+        .nav-account-email {
+          font-size: 11px;
           color: var(--text-dim);
-          max-width: 170px;
-          min-width: 0;
+          max-width: 160px;
           overflow: hidden;
           text-overflow: ellipsis;
-          white-space: nowrap;
-          text-decoration: none;
-          cursor: pointer;
-          transition: all 0.15s;
-          border: 1px solid var(--line);
-          padding: 8px 12px;
-          display: inline-block;
         }
-        .nav-user-email:hover { color: var(--accent); border-color: var(--accent); }
+        .nav-account:hover { background: var(--accent); color: #292929; }
+        .nav-account:hover .nav-account-email { color: #292929; }
+        .nav-cta.nav-logout { border-color: transparent; color: var(--text-dim); padding: 8px 6px; white-space: nowrap; }
+        .nav-cta.nav-logout:hover { background: transparent; color: var(--text); }
         .lang-toggle {
           display: inline-flex;
           border: 1px solid var(--line);
@@ -1326,10 +1336,17 @@ function OneToolsLandingInner({ videos, plans, release, country }) {
           border-color: var(--accent);
         }
 
+        @media (max-width: 1000px) {
+          .nav-account-email { display: none; }
+          .nav-account { padding: 8px 12px 8px 10px; gap: 8px; }
+          .nav-links { gap: 20px; }
+          .nav-links a { white-space: nowrap; }
+        }
+
         @media (max-width: 860px) {
           .nav-links-desktop,
           .nav-cta-desktop,
-          .nav-user-email {
+          .nav-account {
             display: none;
           }
           .nav-burger { display: flex; }
@@ -1384,12 +1401,19 @@ function OneToolsLandingInner({ videos, plans, release, country }) {
               <div className="nav-user">
                 <Link
                   href="/account"
-                  className="nav-user-email mono"
-                  title={lang === "vi" ? "Tài khoản của tôi" : "My account"}
+                  className="nav-account"
+                  title={user.email}
                 >
-                  {user.email}
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+                    <circle cx="12" cy="8" r="4" />
+                    <path d="M4 20.5c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5" />
+                  </svg>
+                  <span className="nav-account-text">
+                    <span className="nav-account-label">{lang === "vi" ? "Tài khoản của tôi" : "My account"}</span>
+                    <span className="nav-account-email">{user.email}</span>
+                  </span>
                 </Link>
-                <button className="nav-cta nav-cta-desktop" onClick={handleLogout}>
+                <button className="nav-cta nav-cta-desktop nav-logout" onClick={handleLogout}>
                   {lang === "vi" ? "Đăng xuất" : "Log out"}
                 </button>
               </div>
@@ -1422,7 +1446,7 @@ function OneToolsLandingInner({ videos, plans, release, country }) {
             {user ? (
               <>
                 <Link href="/account" className="nav-cta" onClick={() => setMobileMenuOpen(false)}>
-                  {lang === "vi" ? "Tài khoản" : "Account"} ({user.email})
+                  {lang === "vi" ? "Tài khoản của tôi" : "My account"} ({user.email})
                 </Link>
                 <button
                   className="nav-cta"
