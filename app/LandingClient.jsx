@@ -704,7 +704,7 @@ function OneToolsLandingInner({ videos, plans, release, country }) {
         }
         .nav-account:hover { background: var(--accent); color: #292929; }
         .nav-account:hover .nav-account-email { color: #292929; }
-        .nav-cta.nav-logout { align-self: stretch; border-color: var(--line); color: var(--text-dim); padding: 0 14px; white-space: nowrap; }
+        .nav-cta.nav-logout { border-color: var(--line); color: var(--text-dim); font-size: 12px; padding: 6px 11px; white-space: nowrap; }
         .nav-cta.nav-logout:hover { background: transparent; border-color: var(--text-dim); color: var(--text); }
         .lang-toggle {
           display: inline-flex;
