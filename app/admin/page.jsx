@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { Fragment, useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "../../lib/supabaseClient";
 
@@ -1122,7 +1122,31 @@ const LIC_GROUPS = [
   { key: "cdc", label: "CDC", note: "owner_name bắt đầu bằng CDC" },
   { key: "one", label: "ONE", note: "owner_name bắt đầu bằng ONE" },
 ];
-const LIC_TYPE_ORDER = ["business", "lifetime", "pro", "dev_preview", "trial"];
+const LIC_TYPE_ORDER = ["team", "business", "lifetime", "pro", "dev_preview", "trial"];
+
+// Gói Team = 3 dòng licenses (mỗi suất 1 dòng, chung team_id) -> gộp thành 1 "gói" để đếm và hiển thị (2026-12-29).
+const licKind = (r) => (r.team_id ? "team" : r.license_type);
+function licPlans(rows) {
+  const plans = [];
+  const byTeam = {};
+  for (const r of rows) {
+    if (!r.team_id) {
+      plans.push({ id: r.id, kind: licKind(r), rows: [r] });
+    } else if (byTeam[r.team_id]) {
+      byTeam[r.team_id].rows.push(r);
+    } else {
+      plans.push((byTeam[r.team_id] = { id: r.team_id, kind: "team", rows: [r] }));
+    }
+  }
+  for (const p of plans) {
+    p.rows.sort((a, b) => (a.team_slot || 0) - (b.team_slot || 0));
+    p.first = p.rows[0];
+    p.used = p.rows.reduce((n, r) => n + Number(r.seats_used || 0), 0);
+    p.seats = p.rows.reduce((n, r) => n + Number(r.max_seats || 0), 0);
+    p.lastSeen = p.rows.map((r) => r.last_seen_at).filter(Boolean).sort().at(-1) || null;
+  }
+  return plans;
+}
 
 function licGroupOf(r) {
   const n = (r.owner_name || "").trim().toUpperCase();
@@ -1159,33 +1183,39 @@ function LicensesManager() {
 
   useEffect(() => { load(); }, [load]);
 
+  const plans = licPlans(rows);
+
   const summary = (g) => {
-    const list = g === "all" ? rows : rows.filter((r) => licGroupOf(r) === g);
+    const list = g === "all" ? plans : plans.filter((p) => licGroupOf(p.first) === g);
     const byType = {};
-    for (const r of list) byType[r.license_type] = (byType[r.license_type] || 0) + 1;
+    for (const p of list) byType[p.kind] = (byType[p.kind] || 0) + 1;
     const types = Object.keys(byType).sort(
       (a, b) => (LIC_TYPE_ORDER.indexOf(a) + 99) % 99 - (LIC_TYPE_ORDER.indexOf(b) + 99) % 99,
     );
     return {
       keys: list.length,
-      paid: list.filter((r) => r.license_type !== "trial").length,
-      seats: list.reduce((n, r) => n + Number(r.max_seats || 0), 0),
-      used: list.reduce((n, r) => n + Number(r.seats_used || 0), 0),
-      soon: list.filter((r) => daysLeft(r.expires_at) <= 7).length,
+      paid: list.filter((p) => p.kind !== "trial").length,
+      seats: list.reduce((n, p) => n + p.seats, 0),
+      used: list.reduce((n, p) => n + p.used, 0),
+      soon: list.filter((p) => daysLeft(p.first.expires_at) <= 7).length,
       types: types.map((t) => [t, byType[t]]),
     };
   };
 
-  const inGroup = group === "all" ? rows : rows.filter((r) => licGroupOf(r) === group);
-  const typeOptions = ["all", ...Array.from(new Set(inGroup.map((r) => r.license_type)))];
+  const inGroup = group === "all" ? plans : plans.filter((p) => licGroupOf(p.first) === group);
+  const typeOptions = ["all", ...Array.from(new Set(inGroup.map((p) => p.kind)))];
   const q = search.trim().toLowerCase();
   const list = inGroup
-    .filter((r) => typeFilter === "all" || r.license_type === typeFilter)
-    .filter((r) => !soonOnly || daysLeft(r.expires_at) <= 14)
+    .filter((p) => typeFilter === "all" || p.kind === typeFilter)
+    .filter((p) => !soonOnly || daysLeft(p.first.expires_at) <= 14)
     .filter(
-      (r) =>
+      (p) =>
         !q ||
-        [r.owner_name, r.email, r.license_key].some((v) => (v || "").toLowerCase().includes(q)),
+        p.rows.some((r) =>
+          [r.owner_name, r.email, r.license_key, r.buyer_email, r.invite_email].some((v) =>
+            (v || "").toLowerCase().includes(q),
+          ),
+        ),
     );
 
   return (
@@ -1206,7 +1236,7 @@ function LicensesManager() {
         <button className="acq-btn" onClick={load}>↻ Tải lại</button>
         <label className="acq-check">
           <input type="checkbox" checked={soonOnly} onChange={(e) => setSoonOnly(e.target.checked)} />
-          Chỉ key hết hạn trong 14 ngày
+          Chỉ gói hết hạn trong 14 ngày
         </label>
       </div>
 
@@ -1236,13 +1266,13 @@ function LicensesManager() {
                       <span key={t} className={"lic-type " + t}>{t.toUpperCase()} {n}</span>
                     ))}
                   </div>
-                  {sm.soon > 0 && <div className="lic-soon">{sm.soon} key hết hạn trong 7 ngày</div>}
+                  {sm.soon > 0 && <div className="lic-soon">{sm.soon} gói hết hạn trong 7 ngày</div>}
                 </div>
               );
             })}
           </div>
           <p className="acq-muted" style={{ marginTop: 6 }}>
-            Tổng cộng {rows.length} key còn hạn. "x/y máy" = số máy đang chiếm ghế / tổng số ghế được cấp.
+            Tổng cộng {plans.length} gói còn hạn (1 gói Team = 1 gói, dù có 3 suất). "x/y máy" = số máy đang chiếm ghế / tổng số ghế được cấp.
           </p>
 
           <div className="acq-section">
@@ -1273,18 +1303,57 @@ function LicensesManager() {
               </thead>
               <tbody>
                 {list.length === 0 && (
-                  <tr><td className="acq-empty" colSpan={8}>Không có key nào</td></tr>
+                  <tr><td className="acq-empty" colSpan={8}>Không có gói nào</td></tr>
                 )}
-                {list.map((r) => {
+                {list.map((p) => {
+                  const r = p.first;
                   const d = daysLeft(r.expires_at);
+                  const dayCls = "acq-nowrap " + (d <= 7 ? "lic-red" : d <= 14 ? "lic-amber" : "");
+                  if (p.kind === "team") {
+                    const taken = p.rows.filter((x) => x.email).length;
+                    return (
+                      <Fragment key={p.id}>
+                        <tr className="lic-team">
+                          <td><span className="lic-type team">TEAM</span></td>
+                          <td>{r.owner_name || <span className="acq-muted">—</span>}</td>
+                          <td className="acq-mono">{r.buyer_email || r.email || "—"}</td>
+                          <td className="acq-nowrap">{taken}/{p.rows.length} suất đã dùng</td>
+                          <td className="acq-nowrap">{new Date(r.expires_at).toLocaleDateString("vi-VN")}</td>
+                          <td className={dayCls}>{d > 3650 ? "Vĩnh viễn" : d + " ngày"}</td>
+                          <td className="acq-nowrap">{p.used}/{p.seats}</td>
+                          <td className="acq-nowrap acq-small">
+                            {p.lastSeen ? new Date(p.lastSeen).toLocaleDateString("vi-VN") : "—"}
+                          </td>
+                        </tr>
+                        {p.rows.map((x) => (
+                          <tr key={x.id} className="lic-slot">
+                            <td className="acq-nowrap" colSpan={2}>Suất {x.team_slot}/{p.rows.length}</td>
+                            <td className="acq-mono">
+                              {x.email || (
+                                <span className="acq-muted">
+                                  {x.invite_email ? `Đã mời ${x.invite_email}, chờ nhận` : "Suất trống"}
+                                </span>
+                              )}
+                            </td>
+                            <td className="acq-mono acq-nowrap">{x.email ? x.license_key : <span className="acq-muted">{x.license_key}</span>}</td>
+                            <td colSpan={2} />
+                            <td className="acq-nowrap">{Number(x.seats_used || 0)}/{x.max_seats}</td>
+                            <td className="acq-nowrap acq-small">
+                              {x.last_seen_at ? new Date(x.last_seen_at).toLocaleDateString("vi-VN") : "—"}
+                            </td>
+                          </tr>
+                        ))}
+                      </Fragment>
+                    );
+                  }
                   return (
-                    <tr key={r.id}>
+                    <tr key={p.id}>
                       <td><span className={"lic-type " + r.license_type}>{(r.license_type || "").toUpperCase()}</span></td>
                       <td>{r.owner_name || <span className="acq-muted">—</span>}</td>
                       <td className="acq-mono">{r.email || <span className="acq-muted">chưa gắn tài khoản</span>}</td>
-                      <td className="acq-mono">{r.license_key}</td>
+                      <td className="acq-mono acq-nowrap">{r.license_key}</td>
                       <td className="acq-nowrap">{new Date(r.expires_at).toLocaleDateString("vi-VN")}</td>
-                      <td className={"acq-nowrap " + (d <= 7 ? "lic-red" : d <= 14 ? "lic-amber" : "")}>
+                      <td className={dayCls}>
                         {d > 3650 ? "Vĩnh viễn" : d + " ngày"}
                       </td>
                       <td className="acq-nowrap">{Number(r.seats_used || 0)}/{r.max_seats}</td>
@@ -2421,8 +2490,11 @@ const adminStyles = `
   .lic-type { display: inline-block; padding: 2px 8px; font-size: 12px; font-weight: 600; border-radius: 10px; border: 1px solid #D9D5CC; background: #F4F2EE; color: #6B6558; letter-spacing: 0.03em; }
   .lic-type.trial { color: #1F5F8B; border-color: #B9D3E6; background: #EAF3FA; }
   .lic-type.pro { color: #2E6B37; border-color: #BFDDC3; background: #ECF6EE; }
-  .lic-type.business { color: #6A3D8F; border-color: #D8C6E8; background: #F4EEFA; }
+  .lic-type.business, .lic-type.team { color: #6A3D8F; border-color: #D8C6E8; background: #F4EEFA; }
   .lic-type.lifetime { color: #8A5A1C; border-color: #E6CFA8; background: #FBF3E6; }
+  .acq-table.acq-list tbody tr.lic-team td { background: #F6F0FB; font-weight: 600; }
+  .acq-table.acq-list tbody tr.lic-slot td { background: #FCFAFE; color: #4A4538; font-size: 13.5px; }
+  .acq-table.acq-list tbody tr.lic-slot td:first-child { padding-left: 34px; color: #6B6558; }
   .lic-soon { margin-top: 8px; font-size: 13px; color: #C0392B; }
   .lic-red { color: #C0392B; font-weight: 600; }
   .lic-amber { color: #B9770E; font-weight: 600; }
