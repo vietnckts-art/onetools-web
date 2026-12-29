@@ -943,8 +943,22 @@ function signupCountryInfo(r) {
   return { code: plausible[0], guessed: true, region };                         // vùng Windows không khớp múi giờ
 }
 
+// Supabase trả tối đa 1000 dòng mỗi lần đọc -> đọc theo trang cho tới hết, để số "Tất cả" không bị thiếu khi dữ liệu lớn dần.
+async function fetchAllRows(makeQuery) {
+  const size = 1000;
+  const all = [];
+  for (let from = 0; ; from += size) {
+    const { data, error } = await makeQuery().range(from, from + size - 1);
+    if (error) return { data: all, error };
+    all.push(...(data || []));
+    if (!data || data.length < size) return { data: all, error: null };
+  }
+}
+
+const ACQ_RANGES = [[0, "Tất cả"], [7, "7 ngày"], [30, "30 ngày"], [90, "90 ngày"]]; // 0 = toàn thời gian
+
 function AcquisitionManager() {
-  const [days, setDays] = useState(30);
+  const [days, setDays] = useState(0);
   const [downloads, setDownloads] = useState([]);
   const [signups, setSignups] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -954,21 +968,24 @@ function AcquisitionManager() {
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
-    const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+    const since = days ? new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString() : null;
+    const inRange = (query) => (since ? query.gte("created_at", since) : query).order("created_at", { ascending: false });
     const [dl, su] = await Promise.all([
-      supabase
-        .from("download_events")
-        .select("created_at, version, source, utm_source, utm_campaign, country, referrer")
-        .neq("source", "update") // lượt add-in tự cập nhật không phải khách mới (2026-12-02)
-        .gte("created_at", since)
-        .order("created_at", { ascending: false })
-        .limit(5000),
-      supabase
-        .from("signup_events")
-        .select("created_at, email, via, country, os_region, os_language, time_zone, utm_source, utm_campaign, channel")
-        .gte("created_at", since)
-        .order("created_at", { ascending: false })
-        .limit(5000),
+      fetchAllRows(() =>
+        inRange(
+          supabase
+            .from("download_events")
+            .select("created_at, version, source, utm_source, utm_campaign, country, referrer")
+            .neq("source", "update"), // lượt add-in tự cập nhật không phải khách mới (2026-12-02)
+        ),
+      ),
+      fetchAllRows(() =>
+        inRange(
+          supabase
+            .from("signup_events")
+            .select("created_at, email, via, country, os_region, os_language, time_zone, utm_source, utm_campaign, channel"),
+        ),
+      ),
     ]);
     if (dl.error || su.error) {
       setError(
@@ -999,9 +1016,9 @@ function AcquisitionManager() {
       <div className="acq-toolbar">
         <span className="acq-muted">Khoảng thời gian</span>
         <div className="acq-seg">
-          {[7, 30, 90].map((d) => (
+          {ACQ_RANGES.map(([d, label]) => (
             <button key={d} className={days === d ? "on" : ""} onClick={() => setDays(d)}>
-              {d} ngày
+              {label}
             </button>
           ))}
         </div>
@@ -1027,7 +1044,7 @@ function AcquisitionManager() {
             <div className="acq-kpi">
               <div className="acq-kpi-label">Đăng ký Trial</div>
               <div className="acq-kpi-value">{signups.length}</div>
-              <div className="acq-kpi-sub">{days} ngày qua</div>
+              <div className="acq-kpi-sub">{days ? `${days} ngày qua` : "toàn thời gian"}</div>
             </div>
             <div className="acq-kpi">
               <div className="acq-kpi-label">Đăng ký / lượt tải có nguồn</div>
